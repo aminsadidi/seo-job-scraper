@@ -70,7 +70,7 @@ a { color:var(--go) } a.btn { color:var(--on) } a.btn.alt { color:var(--go) }
 
   <section aria-labelledby="h3x">
     <h2 id="h3x">۳. دنبال چه شغلی هستی؟</h2>
-    <div class="row" id="presets" role="radiogroup" aria-labelledby="h3x"></div>
+    <select id="preset" aria-labelledby="h3x"></select>
     <label for="titles">عنوان‌های شغلی به انگلیسی</label>
     <input type="text" id="titles" dir="ltr" placeholder="Accountant, Bookkeeper">
     <p class="soft">با کاما جدا کن. کوتاه بنویس؛ سه‌تای اول برای جستجو استفاده میشن.</p>
@@ -78,8 +78,10 @@ a { color:var(--go) } a.btn { color:var(--on) } a.btn.alt { color:var(--go) }
     <textarea id="skills" dir="ltr" rows="2" placeholder="excel, quickbooks, payroll"></textarea>
     <label for="country">کجا زندگی می‌کنی؟</label>
     <select id="country"></select>
-    <p class="soft">آگهی‌هایی که از کشورت نیرو نمی‌گیرن حذف میشن.</p>
-    <div class="row"><label class="pick"><input type="checkbox" id="junior" checked> شغل‌های تازه‌کار و میان‌رده رو جلوتر بیار</label>
+    <p class="soft">آگهی‌هایی که از کشورت نیرو نمی‌گیرن حذف میشن. اختیاریه.</p>
+    <p class="soft" id="level-label">چه سطح‌هایی؟ (هیچ‌کدوم = همه)</p>
+    <div class="row" id="levels" role="group" aria-labelledby="level-label"></div>
+    <div class="row">
       <label class="pick"><input type="checkbox" id="relocation"> شغل حضوری با ویزا هم نشون بده (فعلاً آلمان و اروپا)</label>
       <label class="pick"><input type="checkbox" id="contract"> فقط پروژه‌ای و پاره‌وقت</label></div>
   </section>

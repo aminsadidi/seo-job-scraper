@@ -253,6 +253,7 @@ Keep it under 250 words, be targeted to the job requirements, and end with a cal
 | `country` | کد دو حرفی کشوری که توش زندگی می‌کنی (Secret به اسم `USER_COUNTRY` بهش اولویت داره)؛ خالی یعنی آگهی‌های محدود به کشور خاص حذف میشن |
 | `relocation` | `true` یعنی شغل‌های حضوری با ویزا هم بیان (Arbeitnow، بیشتر آلمان) |
 | `wwr_categories` | دسته‌های We Work Remotely، مثلاً `["design", "product"]` |
+| `levels` | سطح‌هایی که می‌خوای، مثل `["junior", "mid"]`؛ خالی یعنی همه. مقدارها: `intern`, `junior`, `mid`, `senior`, `lead` |
 | `contract_only` | `true` یعنی فقط پروژه‌ای، قراردادی، پاره‌وقت و کارآموزی |
 | `min_fit_score` | حداقل امتیاز برای ارسال (پیش‌فرض ۳۵) |
 | `max_jobs_per_run` | حداکثر آگهی در هر اجرا (پیش‌فرض ۲۰) |

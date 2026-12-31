@@ -161,7 +161,7 @@ def digest(jobs: list) -> str:
             warning += f"\n📚 توی مهارت‌هات نیست: {html.escape('، '.join(job['missing_skills'][:3]))}"
         lines.append(f'\n<b>{n}.</b> {marks.get(job.get("eligibility"), "")} <a href="{html.escape(job["url"])}">{title}</a>\n🏢 {company or "—"}'
                      f'{f" | 💰 {salary}" if salary else ""} | 📊 {score} | {html.escape(str(job.get("source") or ""))}{warning}')
-    lines.append("\n👇 شماره‌ی آگهی رو بزن تا نظرت رو بگی یا «اقدام کردم» رو ثبت کنی.\nدرخواست‌هام: /applied | تغییر شغل: /start | لغو: /stop")
+    lines.append("\n👇 شماره‌ی آگهی رو بزن تا نظرت رو بگی یا «اقدام کردم» رو ثبت کنی.\nدرخواست‌هام: /applied | تنظیمات: /settings | لغو: /stop")
     return "\n".join(lines)
 
 
@@ -222,6 +222,7 @@ def main() -> None:
         bot.stop("تلگرام اتصال ربات رو قبول نکرد. TELEGRAM_BOT_TOKEN رو چک کن.")
     telegram("setMyCommands", {"commands": [
         {"command": "start", "description": "انتخاب یا تغییر شغل"},
+        {"command": "settings", "description": "تنظیمات من"},
         {"command": "skills", "description": "ثبت مهارت‌ها"},
         {"command": "applied", "description": "درخواست‌های من"},
         {"command": "stop", "description": "لغو اشتراک"},
@@ -259,7 +260,7 @@ def main() -> None:
                 country = user["config"].get("country") or ""
                 mine = [{**j, "reports": data["companies"].get(f"{str(j.get('company') or '').strip().lower()}|{country}")} for j in raw]
                 qualified = personalize(bot.select_jobs(mine, dict.fromkeys(user["sent"], True))[0], user)
-                jobs = qualified[:JOBS_PER_USER]
+                jobs = qualified[:min(JOBS_PER_USER, user.get("limit") or JOBS_PER_USER)]
                 if not jobs:
                     quiet += 1
                     continue

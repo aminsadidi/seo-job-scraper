@@ -51,7 +51,7 @@ from dotenv import load_dotenv
 
 from job_config import ConfigError, load_config
 from job_location import classify
-from job_sources import BOARD_URLS, COMPANY_BOARDS, is_contract, missing_skills, parse_board
+from job_sources import BOARD_URLS, COMPANY_BOARDS, is_contract, job_levels, missing_skills, parse_board
 
 try:
     import gspread
@@ -931,7 +931,7 @@ def select_jobs(raw_jobs: list, seen_jobs: dict) -> tuple:
     # ── فیلتر + امتیازدهی ────────────────────────────────────────────────────
     seen_ids = set()
     title_keys = set()
-    stats = {"closed": 0, "not_contract": 0, "blacklisted": 0, "seen": 0, "old": 0, "low_score": 0}
+    stats = {"closed": 0, "not_contract": 0, "other_level": 0, "blacklisted": 0, "seen": 0, "old": 0, "low_score": 0}
     qualified = []
 
     for job in raw_jobs:
@@ -966,6 +966,12 @@ def select_jobs(raw_jobs: list, seen_jobs: dict) -> tuple:
 
             if CONFIG["contract_only"] and not is_contract(job):
                 stats["not_contract"] += 1
+                seen_jobs[jid] = True
+                continue
+
+            levels = job_levels(job.get("title"))
+            if CONFIG["levels"] and levels and not levels & set(CONFIG["levels"]):
+                stats["other_level"] += 1
                 seen_jobs[jid] = True
                 continue
 

@@ -1,5 +1,5 @@
 "use strict";
-const { PRESETS, COUNTRIES, splitList, buildConfig } = ConfigBuilder;
+const { LEVELS, GROUPS, PRESETS, COUNTRIES, splitList, buildConfig } = ConfigBuilder;
 const REPO = "seo-job-scraper";
 const $ = id => document.getElementById(id);
 const say = (id, text, kind = "") => { $(id).textContent = text; $(id).className = `msg ${kind}`; };
@@ -90,16 +90,24 @@ $("test").addEventListener("click", () => busy($("test"), "chat-msg", async () =
   say("chat-msg", "پیام فرستاده شد؛ تلگرامت رو ببین.", "ok");
 }));
 
-for (const [key, p] of Object.entries(PRESETS)) {
+for (const { label, jobs } of Object.values(GROUPS)) {
+  const group = document.createElement("optgroup");
+  group.label = label;
+  for (const key of Object.keys(jobs)) group.append(new Option(PRESETS[key].label, key));
+  $("preset").append(group);
+}
+for (const [value, text] of Object.entries(LEVELS)) {
   const label = document.createElement("label"), input = document.createElement("input");
   label.className = "pick";
-  Object.assign(input, { type: "radio", name: "preset", value: key, checked: key === preset });
-  input.addEventListener("change", () => choose(key));
-  label.append(input, p.label);
-  $("presets").append(label);
+  Object.assign(input, { type: "checkbox", value });
+  label.append(input, text);
+  $("levels").append(label);
 }
+$("preset").add(new Option(PRESETS.custom.label, "custom"));
+$("preset").value = preset;
+$("preset").addEventListener("change", () => choose($("preset").value));
 
-for (const [code, name] of [...Object.entries(COUNTRIES), ["", "کشور دیگه"]]) $("country").add(new Option(name, code));
+for (const [code, name] of [["", "نمی‌گم / کشور دیگه"], ...Object.entries(COUNTRIES)]) $("country").add(new Option(name, code));
 
 function choose(key) {
   preset = key;
@@ -111,7 +119,7 @@ function choose(key) {
 function configText() {
   return JSON.stringify(buildConfig({
     name: PRESETS[preset].name, wwr: PRESETS[preset].wwr, titles: splitList($("titles").value),
-    skills: splitList($("skills").value), juniorOnly: $("junior").checked,
+    skills: splitList($("skills").value), levels: [...document.querySelectorAll("#levels input:checked")].map(i => i.value),
     country: $("country").value, relocation: $("relocation").checked, contractOnly: $("contract").checked,
   }), null, 2) + "\n";
 }
@@ -148,5 +156,5 @@ $("copy-config").addEventListener("click", () => copy(configText()));
 $("copy-token").addEventListener("click", () => copy(checkedToken));
 $("copy-chat").addEventListener("click", () => copy(chat));
 document.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click", () => copy(b.dataset.copy)));
-["user", "titles", "skills", "junior", "country", "relocation", "contract"].forEach(id => $(id).addEventListener("input", update));
+["user", "titles", "skills", "levels", "country", "relocation", "contract"].forEach(id => $(id).addEventListener("input", update));
 choose(preset);
