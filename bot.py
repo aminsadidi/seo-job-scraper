@@ -30,6 +30,7 @@ Cover Letter:
   ADZUNA_API_KEY       — اختیاری
 """
 
+import argparse
 import html
 import json
 import logging
@@ -101,6 +102,7 @@ def _word_pattern(word: str) -> re.Pattern:
 _SKILL_PATTERNS     = {s: _word_pattern(s) for s in MY_SKILLS}
 _BOOST_PATTERNS     = {kw: _word_pattern(kw) for kw in BOOST_KEYWORDS}
 _BLACKLIST_PATTERNS = {kw: _word_pattern(kw) for kw in BLACKLIST_KEYWORDS}
+_PENALTY_PATTERNS   = [(_word_pattern(kw), pts) for kw, pts in CONFIG["title_penalties"].items()]
 _TITLE_PATTERNS     = [_word_pattern(kw) for kw in CONFIG["title_keywords"]]
 
 # ── Prompt Template ─────────────────────────────────────────────────────────
@@ -170,7 +172,10 @@ def calculate_fit_score(job: dict) -> tuple:
     if any(re.search(r"\b" + w + r"\b", title) for w in ["junior", "associate", "entry", "jr"]):
         score += 10
 
-    return min(score, 100), matched_skills[:4]
+    score = min(score, 100)
+    # فقط سنگین‌ترین جریمه؛ «Senior Staff» دو بار جریمه نمیشه
+    score -= max((pts for p, pts in _PENALTY_PATTERNS if p.search(title)), default=0)
+    return max(score, 0), matched_skills[:4]
 
 # ── Free Sources ────────────────────────────────────────────────────────────
 
@@ -591,13 +596,25 @@ def check_required_settings() -> None:
     if not TELEGRAM_CHAT_ID:
         raise ValueError("TELEGRAM_CHAT_ID not set")
 
-def main() -> None:
-    check_required_settings()
+def print_preview(qualified: list, stats: dict) -> None:
+    print(f"\n{len(qualified)} qualified jobs | {stats['blacklisted']} filtered | "
+          f"{stats['low_score']} low score | {stats['old']} old | {stats['seen']} duplicates\n")
+    for i, (job, score, skills) in enumerate(qualified, 1):
+        if i == MAX_JOBS_PER_RUN + 1:
+            print(f"--- over the limit of {MAX_JOBS_PER_RUN}, left for later runs ---")
+        print(f"{i:>3}. [{score:>3}] {job.get('title')} — {job.get('company') or 'Unknown'} ({job.get('source')})")
+        if skills:
+            print(f"           {', '.join(skills)}")
+        print(f"           {job.get('url')}")
+
+def main(dry_run: bool = False) -> None:
+    if not dry_run:
+        check_required_settings()
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     log.info(f"=== SEO Job Scraper v5.0 started at {now} ===")
 
     seen_jobs = load_seen_jobs()
-    sheets = get_sheets_client()
+    sheets = None if dry_run else get_sheets_client()
     ensure_sheet_headers(sheets)
 
     raw_jobs = []
@@ -689,6 +706,10 @@ def main() -> None:
         f"Seen: {stats['seen']} | Old: {stats['old']} | Low: {stats['low_score']}"
     )
 
+    if dry_run:
+        print_preview(qualified, stats)
+        return
+
     # ── ارسال به تلگرام ──────────────────────────────────────────────────────
     active_sources = {k: v for k, v in source_counts.items() if v > 0}
     sources_line = " | ".join(f"{k}: {v}" for k, v in active_sources.items())
@@ -749,4 +770,7 @@ def main() -> None:
     log.info(f"=== Done. Sent {sent}/{len(qualified)} ===")
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description="Find remote jobs and send them to Telegram")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="print the jobs instead of sending them; needs no Telegram token and saves nothing")
+    main(dry_run=parser.parse_args().dry_run)
