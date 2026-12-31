@@ -20,3 +20,8 @@ __pycache__/
 # فایل‌های سیستم
 .DS_Store
 Thumbs.db
+
+node_modules/
+.wrangler/
+!service/package.json
+!service/package-lock.json
