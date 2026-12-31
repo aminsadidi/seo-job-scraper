@@ -3,10 +3,13 @@
  * پیدا کردن و ارسال آگهی‌ها کار service/daily.py هست که در GitHub Actions اجرا میشه.
  */
 import { DurableObject } from "cloudflare:workers";
-import { configFor, handleUpdate } from "./conversation.js";
+import { companyReports, configFor, handleUpdate } from "./conversation.js";
 
 const MAX_SUBSCRIBERS = 2000;
+const CHANNEL = "channel";
 const SENT_DAYS = 30;
+const KEPT_DAYS = 180; // آگهی‌هایی که کاربر براشون دکمه‌ای زده
+const FOLLOW_UP_DAYS = 7;
 
 export class Store extends DurableObject {
   constructor(ctx, env) {
@@ -14,6 +17,8 @@ export class Store extends DurableObject {
     this.sql = ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS subscribers (chat TEXT PRIMARY KEY, data TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sent (chat TEXT, job TEXT, at INTEGER, PRIMARY KEY (chat, job)) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS items (chat TEXT, key TEXT, data TEXT NOT NULL, kept INTEGER NOT NULL DEFAULT 0, at INTEGER,
+        PRIMARY KEY (chat, key)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS pool (data TEXT NOT NULL);`);
   }
   get(chat) {
@@ -28,9 +33,28 @@ export class Store extends DurableObject {
   remove(chat) {
     this.sql.exec("DELETE FROM subscribers WHERE chat = ?", chat);
     this.sql.exec("DELETE FROM sent WHERE chat = ?", chat);
+    this.sql.exec("DELETE FROM items WHERE chat = ?", chat);
+  }
+  addItems(chat, items) {
+    if (!this.get(chat)) return;
+    for (const { key, ...data } of items)
+      this.sql.exec("INSERT OR IGNORE INTO items VALUES (?, ?, ?, 0, ?)", chat, key, JSON.stringify(data), Date.now());
+  }
+  getItem(chat, key) {
+    const row = this.sql.exec("SELECT data FROM items WHERE chat = ? AND key = ?", chat, key).toArray()[0];
+    return row ? JSON.parse(row.data) : null;
+  }
+  updateItem(chat, key, patch) {
+    const item = this.getItem(chat, key);
+    if (item) this.sql.exec("UPDATE items SET data = ?, kept = 1 WHERE chat = ? AND key = ?", JSON.stringify({ ...item, ...patch }), chat, key);
+  }
+  applications(chat) {
+    return this.sql.exec("SELECT key, data FROM items WHERE chat = ? AND kept = 1", chat).toArray()
+      .map(({ key, data }) => ({ key, ...JSON.parse(data) })).filter(i => i.appliedAt)
+      .sort((a, b) => b.appliedAt - a.appliedAt);
   }
   markSent(chat, jobs) {
-    if (!this.get(chat)) return;
+    if (chat !== CHANNEL && !this.get(chat)) return;
     for (const job of jobs) this.sql.exec("INSERT OR REPLACE INTO sent VALUES (?, ?, ?)", chat, job, Date.now());
   }
   setPool(jobs) {
@@ -45,8 +69,24 @@ export class Store extends DurableObject {
     this.sql.exec("DELETE FROM sent WHERE at < ?", Date.now() - SENT_DAYS * 86_400_000);
     const sent = {};
     for (const { chat, job } of this.sql.exec("SELECT chat, job FROM sent")) (sent[chat] ??= []).push(job);
-    return this.sql.exec("SELECT chat, data FROM subscribers").toArray()
-      .map(({ chat, data }) => ({ chat, sub: JSON.parse(data), sent: sent[chat] || [] }));
+    this.sql.exec("DELETE FROM items WHERE at < ? AND kept = 0", Date.now() - SENT_DAYS * 86_400_000);
+    this.sql.exec("DELETE FROM items WHERE at < ?", Date.now() - KEPT_DAYS * 86_400_000);
+    const items = this.sql.exec("SELECT chat, key, data FROM items WHERE kept = 1").toArray()
+      .map(({ chat, key, data }) => ({ chat, key, ...JSON.parse(data) }));
+    const subs = this.sql.exec("SELECT chat, data FROM subscribers").toArray().map(({ chat, data }) => ({ chat, sub: JSON.parse(data) }));
+    return {
+      channelSent: sent[CHANNEL] || [],
+      companies: companyReports(items, Object.fromEntries(subs.map(({ chat, sub }) => [chat, sub.country || ""]))),
+      users: subs.map(({ chat, sub }) => {
+        const mine = items.filter(i => i.chat === chat);
+        return {
+          chat, sub, sent: sent[chat] || [],
+          votes: mine.filter(i => i.vote).map(({ title, vote }) => ({ title, vote })),
+          due: mine.filter(i => i.appliedAt && !i.followed && !i.outcome && i.appliedAt < Date.now() - FOLLOW_UP_DAYS * 86_400_000)
+            .map(({ key, title, company }) => ({ key, title, company })),
+        };
+      }),
+    };
   }
 }
 
@@ -89,16 +129,22 @@ export default {
     if (["/subscribers", "/report", "/pool"].includes(pathname)) {
       if (!sameSecret(request.headers.get("Authorization"), `Bearer ${await derive(env.BOT_TOKEN, "api")}`))
         return new Response("Forbidden", { status: 403 });
-      if (pathname === "/subscribers" && request.method === "GET")
-        return Response.json((await store.list()).map(({ chat, sub, sent }) => ({ chat, sent, config: configFor(sub) })));
+      if (pathname === "/subscribers" && request.method === "GET") {
+        const { users, ...rest } = await store.list();
+        return Response.json({ ...rest, users: users.map(({ sub, ...user }) => ({ ...user, config: configFor(sub) })) });
+      }
       if (pathname === "/pool" && request.method === "POST") {
         await store.setPool(await request.json());
         return new Response("ok");
       }
       if (pathname === "/report" && request.method === "POST") {
-        const { chat, sent = [], gone = false } = await request.json();
+        const { chat, sent = [], items = [], followed = [], gone = false } = await request.json();
         if (gone) await store.remove(chat);
-        else await store.markSent(chat, sent);
+        else {
+          await store.markSent(chat, sent);
+          await store.addItems(chat, items);
+          for (const key of followed) await store.updateItem(chat, key, { followed: true });
+        }
         return new Response("ok");
       }
     }

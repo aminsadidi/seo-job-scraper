@@ -53,6 +53,7 @@ jobs:
       - name: Send today's jobs
         if: env.ENABLED == 'true'
         env:
+          CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.SERVICE_BOT_TOKEN || secrets.TELEGRAM_BOT_TOKEN }}
           CF_WORKER_URL: ${{ secrets.CF_WORKER_URL }}
           HIMALAYAS_API_KEY: ${{ secrets.HIMALAYAS_API_KEY }}
