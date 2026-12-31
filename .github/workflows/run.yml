@@ -12,7 +12,7 @@ jobs:
   run-bot:
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
 
     steps:
       - name: Checkout
@@ -49,5 +49,6 @@ jobs:
           ADZUNA_API_KEY:      ${{ secrets.ADZUNA_API_KEY }}
           TELEGRAPH_TOKEN:     ${{ secrets.TELEGRAPH_TOKEN }}
           USER_SKILLS:         ${{ secrets.USER_SKILLS }}
+          CL_PROMPT:           ${{ secrets.CL_PROMPT }}
           USER_RESUME:         ${{ secrets.USER_RESUME }}
         run: python bot.py

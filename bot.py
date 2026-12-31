@@ -67,11 +67,6 @@ load_dotenv()
 TELEGRAM_TOKEN   = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
 
-if not TELEGRAM_TOKEN:
-    raise ValueError("TELEGRAM_BOT_TOKEN not set")
-if not TELEGRAM_CHAT_ID:
-    raise ValueError("TELEGRAM_CHAT_ID not set")
-
 RAPIDAPI_KEY       = os.environ.get("RAPIDAPI_KEY", "")
 GSHEET_CREDENTIALS = os.environ.get("GSHEET_CREDENTIALS", "")
 GSHEET_ID          = os.environ.get("GSHEET_ID", "")
@@ -515,23 +510,23 @@ def format_job(job: dict, score: int, skills: list) -> str:
 
     return "\n".join(lines)
 
+def build_prompt(job: dict) -> str:
+    """فقط متغیرهای شناخته‌شده جایگزین میشن؛ آکولادهای دیگه‌ی پرامپت دست نمی‌خورن"""
+    values = {key: str(job.get(key) or "") for key in ("title", "company", "url")}
+    return re.sub(r"\{(title|company|url)\}", lambda m: values[m.group(1)], load_prompt_template())
+
+def build_chatgpt_url(job: dict) -> str:
+    return f"https://chatgpt.com/?q={urllib.parse.quote(build_prompt(job))}"
+
 def build_job_buttons(job: dict) -> dict:
     """ساخت دکمه‌ها: Apply + ChatGPT Cover Letter"""
     url = job.get("url", "")
     if not url:
         return {}
 
-    title   = job.get("title", "")
-    company = job.get("company", "")
-
-    template = load_prompt_template()
-    prompt   = template.format(title=title, company=company, url=url)
-    safe_prompt = urllib.parse.quote(prompt)
-    chatgpt_url = f"https://chatgpt.com/?q={safe_prompt}"
-
     return {"inline_keyboard": [
         [{"text": "📝 Apply Now", "url": url}],
-        [{"text": "🤖 ChatGPT Cover Letter", "url": chatgpt_url}]
+        [{"text": "🤖 ChatGPT Cover Letter", "url": build_chatgpt_url(job)}]
     ]}
 
 def send_telegram(text: str, reply_markup: dict = None, _retries: int = 3) -> bool:
@@ -598,6 +593,12 @@ def ensure_sheet_headers(client) -> None:
     except Exception as e:
         log.error(f"Sheet header error: {e}")
 
+def sheet_safe(value):
+    """متن آگهی نباید در شیت به عنوان فرمول اجرا بشه"""
+    if isinstance(value, str) and value.startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
 def batch_append_to_sheet(client, rows: list) -> None:
     if not client or not rows:
         return
@@ -610,7 +611,14 @@ def batch_append_to_sheet(client, rows: list) -> None:
 
 # ── Main ─────────────────────────────────────────────────────────────────────
 
+def check_required_settings() -> None:
+    if not TELEGRAM_TOKEN:
+        raise ValueError("TELEGRAM_BOT_TOKEN not set")
+    if not TELEGRAM_CHAT_ID:
+        raise ValueError("TELEGRAM_CHAT_ID not set")
+
 def main() -> None:
+    check_required_settings()
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     log.info(f"=== SEO Job Scraper v5.0 started at {now} ===")
 
@@ -677,21 +685,23 @@ def main() -> None:
                 continue
 
             seen_ids.add(jid)
-            seen_jobs[jid] = True
             title_keys.add(title_key)
 
             bl, _ = is_blacklisted(job)
             if bl:
                 stats["blacklisted"] += 1
+                seen_jobs[jid] = True
                 continue
 
             if is_too_old(job):
                 stats["old"] += 1
+                seen_jobs[jid] = True
                 continue
 
             score, skills = calculate_fit_score(job)
             if score < MIN_FIT_SCORE:
                 stats["low_score"] += 1
+                seen_jobs[jid] = True
                 continue
 
             qualified.append((job, score, skills))
@@ -745,14 +755,16 @@ def main() -> None:
 
             if send_telegram(msg, reply_markup=buttons if buttons else None):
                 sent += 1
-                sheet_rows.append([
+                # فقط بعد از ارسال موفق؛ بقیه در اجرای بعدی دوباره بررسی میشن
+                seen_jobs[job.get("id") or job.get("url")] = True
+                sheet_rows.append([sheet_safe(v) for v in (
                     job.get("title", ""), job.get("company", ""),
                     job.get("source", ""), job.get("url", ""),
                     job.get("posted_at", ""), job.get("salary", ""),
                     score, job.get("location", ""),
                     datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
-                    "New", "ChatGPT URL"
-                ])
+                    "New", build_chatgpt_url(job),
+                )])
 
             time.sleep(1.5)
         except Exception as e:
