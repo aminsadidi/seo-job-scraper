@@ -55,6 +55,8 @@ DEFAULTS = {
     "country": "",
     # آگهی‌های حضوری با ویزا/نقل مکان هم بیان؟ (فعلاً آلمان، از Arbeitnow)
     "relocation": False,
+    # فقط پروژه‌ای، قراردادی، پاره‌وقت و کارآموزی
+    "contract_only": False,
     "min_fit_score": 35,
     "max_jobs_per_run": 20,
     "max_job_age_days": 21,

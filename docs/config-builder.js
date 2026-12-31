@@ -36,7 +36,7 @@
     });
   }
 
-  function buildConfig({ name, titles, skills, juniorOnly, wwr = WWR_ALL, country = "", relocation = false }) {
+  function buildConfig({ name, titles, skills, juniorOnly, wwr = WWR_ALL, country = "", relocation = false, contractOnly = false }) {
     const terms = titles.map(t => t.toLowerCase());
     const top = titles.slice(0, 3);
     const boost = { "part-time": 8, "contract": 5, "remote-first": 8, "async": 5 };
@@ -62,6 +62,7 @@
       adzuna_queries: terms.slice(0, 3),
       country,
       relocation,
+      contract_only: contractOnly,
       findwork_search: terms[0],
       arbeitnow_terms: terms,
       findwork_terms: terms,
