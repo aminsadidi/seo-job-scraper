@@ -1,0 +1,29 @@
+{
+  "name": "Data & AI",
+  "skills": ["python", "sql", "pandas", "machine learning", "deep learning", "pytorch", "tensorflow", "scikit-learn", "nlp", "llm", "docker", "git"],
+  "title_keywords": ["machine learning", "ml", "ai", "data scientist", "data analyst", "data engineer"],
+  "boost_keywords": {
+    "machine learning": 20, "python": 15, "llm": 15, "pytorch": 12, "sql": 10,
+    "junior": 18, "entry level": 15, "associate": 12,
+    "part-time": 8, "contract": 5, "remote-first": 8, "async": 5
+  },
+  "blacklist_keywords": [
+    "us residents only", "must reside in us", "must be located in us",
+    "must be based in the us", "must be authorized to work in the us",
+    "native english speaker only", "10+ years", "8+ years", "7+ years"
+  ],
+  "jsearch_queries": {
+    "1": ["Junior Machine Learning Engineer remote", "Data Scientist remote"],
+    "2": ["Data Analyst remote", "AI Engineer remote"],
+    "3": ["NLP Engineer remote", "Data Engineer remote"]
+  },
+  "remotive_queries": [{"search": "data"}],
+  "jobicy_queries": [
+    {"tag": "machine learning", "count": 20},
+    {"tag": "python", "count": 20}
+  ],
+  "adzuna_queries": ["machine learning engineer", "data scientist"],
+  "findwork_search": "machine learning",
+  "arbeitnow_terms": ["machine learning", "data scientist", "data analyst", "data engineer", "artificial intelligence"],
+  "findwork_terms": ["machine learning", "data scientist", "data analyst", "data engineer", "artificial intelligence"]
+}

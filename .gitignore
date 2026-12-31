@@ -13,6 +13,8 @@ __pycache__/
 
 # فایل سرویس‌اکانت گوگل
 *.json
+!config.json
+!examples/*.json
 !.env.example
 
 # فایل‌های سیستم
