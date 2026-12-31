@@ -32,6 +32,7 @@ def run_bot(monkeypatch):
             monkeypatch.setattr(bot, name, lambda: [])
         monkeypatch.setattr(bot, "fetch_remotive", lambda: jobs)
         monkeypatch.setattr(bot, "send_telegram", fake_send)
+        monkeypatch.setattr(bot, "check_telegram", lambda: None)
         bot.main()
         return sent
     return run
@@ -78,10 +79,47 @@ def test_sheet_safe_neutralises_formulas():
     assert bot.sheet_safe(80) == 80
 
 
-def test_missing_token_is_reported(monkeypatch):
+def test_missing_token_is_reported(monkeypatch, capsys):
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
     monkeypatch.setattr(bot, "TELEGRAM_TOKEN", "")
-    with pytest.raises(ValueError, match="TELEGRAM_BOT_TOKEN"):
+    with pytest.raises(SystemExit):
         bot.main()
+    assert "::error::TELEGRAM_BOT_TOKEN" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("statuses, hint", [
+    ({"getMe": 401}, "TELEGRAM_BOT_TOKEN"), ({"getMe": 200, "getChat": 400}, "TELEGRAM_CHAT_ID"),
+])
+def test_wrong_telegram_settings_stop_the_run(monkeypatch, capsys, statuses, hint):
+    class Response:
+        def __init__(self, status): self.status_code = status
+
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setattr(bot.requests, "get", lambda url, **kw: Response(statuses[url.rsplit("/", 1)[1]]))
+    with pytest.raises(SystemExit):
+        bot.check_telegram()
+    assert hint in capsys.readouterr().out
+
+
+def test_telegram_outage_does_not_stop_the_run_or_log_the_token(monkeypatch, caplog):
+    def down(url, **kwargs):
+        raise bot.requests.exceptions.ConnectionError(url)
+
+    monkeypatch.setattr(bot.requests, "get", down)
+    bot.check_telegram()
+    assert "ConnectionError" in caplog.text
+    assert bot.TELEGRAM_TOKEN not in caplog.text
+
+
+def test_missing_sheet_tab_is_created(monkeypatch):
+    class Book:
+        def worksheet(self, name): raise bot.gspread.WorksheetNotFound(name)
+        def add_worksheet(self, title, rows, cols): return f"created {title}"
+
+    class Client:
+        def open_by_key(self, key): return Book()
+
+    assert bot.open_jobs_sheet(Client()) == "created Jobs"
 
 
 def test_senior_titles_rank_below_the_same_junior_job():

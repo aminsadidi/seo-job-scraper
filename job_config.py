@@ -42,6 +42,8 @@ DEFAULTS = {
         "native english speaker only",
         "10+ years", "8+ years", "7+ years",
     ],
+    # خالی یعنی prompt.txt استفاده بشه؛ متغیرها: {title} {company} {url}
+    "cover_letter_prompt": "",
     "min_fit_score": 35,
     "max_jobs_per_run": 20,
     "max_job_age_days": 7,

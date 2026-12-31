@@ -12,6 +12,7 @@
     "must be based in the us", "must be authorized to work in the us",
     "native english speaker only", "10+ years", "8+ years", "7+ years"
   ],
+  "cover_letter_prompt": "Write a professional, concise cover letter for the '{title}' position at '{company}'. Focus on my skills in React, TypeScript and modern frontend development. Job link: {url}. Keep it under 250 words.",
   "jsearch_queries": {
     "1": ["Junior Frontend Developer remote", "React Developer remote"],
     "2": ["Vue.js Developer remote", "JavaScript Developer remote"],
