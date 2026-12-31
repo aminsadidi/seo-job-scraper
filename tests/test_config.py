@@ -47,7 +47,7 @@ def test_examples_are_valid_and_leave_no_seo_searches(path):
 @pytest.mark.parametrize("bad", [
     [], {"skils": []}, {"skills": "react"}, {"min_fit_score": "35"}, {"max_jobs_per_run": True},
     {"boost_keywords": {"react": "20"}}, {"jsearch_queries": {"4": []}},
-    {"jsearch_queries": {"1": "react"}}, {"jobicy_queries": ["react"]},
+    {"jsearch_queries": {"1": "react"}}, {"country": "Iran"}, {"relocation": "yes"}, {"wwr_categories": ["marketing"]}, {"jobicy_queries": ["react"]},
 ])
 def test_bad_settings_are_rejected(bad):
     with pytest.raises(ConfigError):
@@ -92,6 +92,7 @@ def test_sources_use_the_configured_searches(bot_with, monkeypatch):
     monkeypatch.setattr(b.time, "sleep", lambda s: None)
     monkeypatch.setattr(b, "ADZUNA_APP_ID", "x")
     monkeypatch.setattr(b, "ADZUNA_API_KEY", "x")
-    b.fetch_remotive(), b.fetch_jobicy(), b.fetch_adzuna(), b.fetch_findwork()
-    assert len(calls) == 6
+    b.CONFIG["country"] = "US"
+    b.fetch_remotive(), b.fetch_jobicy(), b.fetch_adzuna(), b.fetch_findwork(), b.fetch_himalayas()
+    assert len(calls) == 11
     assert "seo" not in str(calls).lower()

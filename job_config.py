@@ -11,6 +11,13 @@ import os
 from copy import deepcopy
 from pathlib import Path
 
+from job_location import COUNTRIES
+
+WWR_CATEGORIES = (
+    "programming", "full-stack-programming", "front-end-programming", "back-end-programming", "design",
+    "sales-and-marketing", "product", "devops-sysadmin", "customer-support", "management-and-finance",
+)
+
 DEFAULTS = {
     "name": "SEO",
     "skills": [
@@ -20,7 +27,7 @@ DEFAULTS = {
         "html", "cms", "link building", "schema",
     ],
     # کلماتی که اگه در عنوان آگهی باشن، ۱۲ امتیاز اضافه میشه
-    "title_keywords": ["seo"],
+    "title_keywords": ["seo", "content", "wordpress", "copywriter", "editor", "organic", "search"],
     "boost_keywords": {
         "technical seo": 20, "python": 18, "wordpress": 15,
         "junior": 18, "entry level": 15, "associate": 12,
@@ -44,9 +51,13 @@ DEFAULTS = {
     ],
     # خالی یعنی prompt.txt استفاده بشه؛ متغیرها: {title} {company} {url}
     "cover_letter_prompt": "",
+    # کد دو حرفی کشوری که توش زندگی می‌کنی، مثل IR یا TR. خالی یعنی فقط آگهی‌های بدون محدودیت کشور
+    "country": "",
+    # آگهی‌های حضوری با ویزا/نقل مکان هم بیان؟ (فعلاً آلمان، از Arbeitnow)
+    "relocation": False,
     "min_fit_score": 35,
     "max_jobs_per_run": 20,
-    "max_job_age_days": 7,
+    "max_job_age_days": 21,
     # اولویت ۱ و ۲ هر روز، اولویت ۳ فقط روزهای زوج
     "jsearch_queries": {
         "1": ["Junior SEO remote", "Technical SEO remote", "SEO Python remote"],
@@ -60,6 +71,9 @@ DEFAULTS = {
         {"tag": "content marketing", "count": 15},
         {"tag": "wordpress", "count": 10},
     ],
+    # دسته‌های We Work Remotely؛ لیست کامل در WWR_CATEGORIES
+    "wwr_categories": ["sales-and-marketing"],
+    "himalayas_queries": ["seo", "content editor", "wordpress"],
     "adzuna_queries": ["seo", "technical seo", "seo specialist"],
     "findwork_search": "seo",
     # این دو سایت فقط آگهی‌هایی رو نگه می‌دارن که یکی از این عبارت‌ها رو داشته باشن
@@ -93,6 +107,13 @@ def _check(key: str, value) -> None:
     elif key in _ITEM_TYPES:
         ok = isinstance(value, list) and all(isinstance(v, dict) for v in value)
         expected = "a list of objects"
+    elif key == "wwr_categories":
+        ok = _is_strings(value) and set(value) <= set(WWR_CATEGORIES)
+        expected = f"a list from: {', '.join(WWR_CATEGORIES)}"
+    elif key == "country":
+        ok, expected = value == "" or value in COUNTRIES, 'empty or a known two-letter country code like "IR"'
+    elif isinstance(default, bool):
+        ok, expected = isinstance(value, bool), "true or false"
     elif isinstance(default, list):
         ok, expected = _is_strings(value), "a list of texts"
     elif isinstance(default, int):
