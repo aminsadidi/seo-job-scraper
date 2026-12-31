@@ -19,7 +19,8 @@ import requests
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import bot
-from job_config import ConfigError, merge_config
+from job_config import WWR_CATEGORIES, ConfigError, merge_config
+from job_location import classify
 
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 SERVICE_URL = os.environ.get("SERVICE_URL", "").strip().rstrip("/")
@@ -63,7 +64,7 @@ class CachedGet:
             if self.count >= MAX_SOURCE_REQUESTS:
                 raise RuntimeError("source request limit reached")
             self.count += 1
-            time.sleep(0.5)
+            time.sleep(1)
             try:
                 self.cache[key] = real_get(url, params=params, **kwargs)
             except requests.exceptions.RequestException as e:
@@ -75,23 +76,39 @@ class CachedGet:
 
 
 def digest(jobs: list) -> str:
-    lines = [f"💼 <b>{len(jobs)} آگهی تازه برای تو</b>"]
+    marks = {"open": "🟢", "region": "🟡", "unknown": "⚪️", "relocation": "🛂"}
+    lines = [f"💼 <b>{len(jobs)} آگهی تازه برای تو</b>",
+             "🟢 از کشورت میشه اقدام کرد | 🟡 منطقه‌ای، شرایط رو چک کن | ⚪️ نامشخص | 🛂 حضوری با ویزا"]
     for job, score, _ in jobs:
         title = html.escape(str(job.get("title") or "")[:120])
         company = html.escape(str(job.get("company") or "")[:60])
         salary = html.escape(str(job.get("salary") or "")[:40])
-        lines.append(f'\n<a href="{html.escape(job["url"])}">{title}</a>\n🏢 {company or "—"}'
-                     f'{f" | 💰 {salary}" if salary else ""} | 📊 {score} | {html.escape(str(job.get("source") or ""))}')
+        warning = " | ⚠️ شرکت آمریکایی، احتمال مشکل تحریم" if job.get("us_company") else ""
+        lines.append(f'\n{marks.get(job.get("eligibility"), "")} <a href="{html.escape(job["url"])}">{title}</a>\n🏢 {company or "—"}'
+                     f'{f" | 💰 {salary}" if salary else ""} | 📊 {score} | {html.escape(str(job.get("source") or ""))}{warning}')
     lines.append("\nتغییر شغل: /start | لغو: /stop")
     return "\n".join(lines)
 
 
 def collect() -> list:
     raw = []
-    for fetch in (bot.fetch_remotive, bot.fetch_jobicy, bot.fetch_arbeitnow,
+    for fetch in (bot.fetch_weworkremotely, bot.fetch_himalayas, bot.fetch_remoteok, bot.fetch_remotive, bot.fetch_jobicy, bot.fetch_arbeitnow,
                   bot.fetch_adzuna, bot.fetch_findwork, bot.fetch_cloudflare_worker):
         raw.extend(fetch())
     return raw
+
+
+def update_pool(raw: list) -> None:
+    """آگهی‌های جهانی تازه برای نمایش فوری به کاربر جدید"""
+    pool = [{"id": j["id"], "title": j["title"][:120], "company": j["company"][:60], "url": j["url"]}
+            for j in sorted(raw, key=lambda j: j["posted_at"], reverse=True)
+            if j["url"].startswith("https://") and not j.get("relocation") and not bot.is_too_old(j) and classify(j, "IR") == ("open", False)]
+    unique = list({j["id"]: j for j in pool}.values())
+    if unique:
+        try:
+            service("POST", "/pool", json=unique[:500])
+        except requests.exceptions.RequestException:
+            print("sample pool was not updated")
 
 
 def main() -> None:
@@ -117,12 +134,15 @@ def main() -> None:
     bot.requests.get = fetcher
     bot.time = type("NoWait", (), {"sleep": staticmethod(lambda s: None)})
     sent = quiet = gone = failed = 0
+    bot.configure(merge_config({"wwr_categories": list(WWR_CATEGORIES)}))
+    pool = bot.fetch_weworkremotely()
 
     # شغل‌های پرطرفدار اول، تا سقف درخواست‌ها به بیشترین کاربر برسه
     for key, users in sorted(groups.items(), key=lambda g: -len(g[1])):
         try:
             bot.configure(merge_config(json.loads(key)))
             raw = [j for j in collect() if str(j.get("url") or "").startswith("http")]
+            pool.extend(raw)
         except (ConfigError, RuntimeError):
             failed += len(users)
             continue
@@ -146,6 +166,7 @@ def main() -> None:
             except requests.exceptions.RequestException:
                 failed += 1
 
+    update_pool(pool)
     print(f"sent={sent} no_new_jobs={quiet} left={gone} failed={failed} source_requests={fetcher.count}")
     if failed:
         bot.stop(f"ارسال برای {failed} نفر انجام نشد.")

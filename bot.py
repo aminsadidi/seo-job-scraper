@@ -40,14 +40,17 @@ import sys
 import time
 import traceback
 import urllib.parse
+import xml.etree.ElementTree as ET
 from collections import OrderedDict
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import requests
 from dotenv import load_dotenv
 
 from job_config import ConfigError, load_config
+from job_location import classify
 
 try:
     import gspread
@@ -93,6 +96,7 @@ GSHEET_SHEET_NAME  = "Jobs"
 CF_WORKER_URL    = os.environ.get("CF_WORKER_URL", "")
 ADZUNA_APP_ID    = os.environ.get("ADZUNA_APP_ID", "")
 ADZUNA_API_KEY   = os.environ.get("ADZUNA_API_KEY", "")
+HIMALAYAS_API_KEY = os.environ.get("HIMALAYAS_API_KEY", "").strip()
 
 SEEN_JOBS_FILE   = SCRIPT_DIR / "seen_jobs.txt"
 MAX_SEEN_JOBS    = 3000
@@ -195,11 +199,127 @@ def calculate_fit_score(job: dict) -> tuple:
         score += 10
 
     score = min(score, 100)
+    # اقدام زود شانس دیده شدن رو بیشتر می‌کنه
+    if is_fresh(job):
+        score += 5
+    score += {"open": 10, "region": 0, "unknown": -5}.get(job.get("eligibility"), 0)
+    if job.get("us_company"):
+        score -= 15
+    score = min(score, 100)
+    # مهارت‌ها توی متن هستن ولی عنوان ربطی به شغل کاربر نداره
+    if _TITLE_PATTERNS and not any(p.search(title) for p in _TITLE_PATTERNS):
+        score = round(score * 0.5)
     # فقط سنگین‌ترین جریمه؛ «Senior Staff» دو بار جریمه نمیشه
     score -= max((pts for p, pts in _PENALTY_PATTERNS if p.search(title)), default=0)
     return max(score, 0), matched_skills[:4]
 
 # ── Free Sources ────────────────────────────────────────────────────────────
+
+def format_salary(lo, hi, currency, period) -> str:
+    try:
+        lo, hi = int(float(lo or 0)), int(float(hi or 0))
+    except (TypeError, ValueError):
+        return ""
+    if not (lo or hi):
+        return ""
+    unit = {"hourly": "/hr", "monthly": "/mo", "weekly": "/wk", "daily": "/day"}.get(str(period or "").lower(), "/yr")
+    amount = f"{lo:,}-{hi:,}" if lo and hi and lo != hi else f"{lo or hi:,}"
+    return f"{currency or 'USD'} {amount}{unit}"
+
+def fetch_weworkremotely() -> list:
+    """بیشتر آگهی‌های این سایت از همه‌جای دنیا نیرو می‌گیرن"""
+    results = []
+    for feed in ["remote-jobs", *(f"categories/remote-{c}-jobs" for c in CONFIG["wwr_categories"])]:
+        try:
+            resp = requests.get(f"https://weworkremotely.com/{feed}.rss", timeout=25, headers={"User-Agent": "Mozilla/5.0"})
+            resp.raise_for_status()
+            results.extend(filter(None, map(_normalize_wwr, ET.fromstring(resp.content).iter("item"))))
+        except Exception as e:
+            log.error(f"We Work Remotely error ({feed}): {e}")
+        time.sleep(1)
+    log.info(f"We Work Remotely -> {len(results)} jobs")
+    return results
+
+def _normalize_wwr(item) -> dict:
+    def get(tag):
+        return (item.findtext(tag) or "").strip()
+
+    link = get("link")
+    if not link:
+        return {}
+    company, sep, title = get("title").partition(": ")
+    return {
+        "id":           "wwr_" + link.rstrip("/").rsplit("/", 1)[-1],
+        "title":        title if sep else company,
+        "company":      company if sep else "",
+        "description":  f"{get('description')} {get('skills')}",
+        "salary":       "",
+        "remote":       True,
+        "url":          link,
+        "source":       "We Work Remotely",
+        "source_emoji": "🏠",
+        "posted_at":    parsedate_to_datetime(get("pubDate")).strftime("%Y-%m-%d") if get("pubDate") else "",
+        "location":     get("region") or get("country") or "Remote",
+    }
+
+def fetch_remoteok() -> list:
+    results = []
+    try:
+        resp = requests.get("https://remoteok.com/api", timeout=25, headers={"User-Agent": "Mozilla/5.0"})
+        resp.raise_for_status()
+        for j in resp.json():
+            if not j.get("position") or not j.get("url"):
+                continue
+            results.append({
+                "id":           f"remoteok_{j.get('id') or j.get('slug')}",
+                "title":        j["position"],
+                "company":      j.get("company") or "",
+                "description":  f"{j.get('description') or ''} {', '.join(j.get('tags') or [])}",
+                "salary":       format_salary(j.get("salary_min"), j.get("salary_max"), "USD", "yearly"),
+                "remote":       True,
+                "url":          j["url"],
+                "source":       "Remote OK",
+                "source_emoji": "🟠",
+                "posted_at":    (j.get("date") or "")[:10],
+                "location":     j.get("location") or "Remote",
+            })
+    except Exception as e:
+        log.error(f"Remote OK error: {e}")
+    log.info(f"Remote OK -> {len(results)} jobs")
+    return results
+
+def fetch_himalayas() -> list:
+    """فقط آگهی‌های جهانی + آگهی‌های کشور کاربر"""
+    headers = {"Authorization": f"Bearer {HIMALAYAS_API_KEY}"} if HIMALAYAS_API_KEY else {}
+    scopes = [{"worldwide": "true"}] + ([{"country": CONFIG["country"]}] if CONFIG["country"] else [])
+    results = []
+    for params in [{"q": q, **scope, "sort": "recent"} for q in CONFIG["himalayas_queries"] for scope in scopes]:
+        try:
+            resp = requests.get("https://himalayas.app/jobs/api/search", params=params, headers=headers, timeout=20)
+            if resp.status_code == 429:
+                log.warning("Himalayas limit reached — add a free HIMALAYAS_API_KEY")
+                break
+            resp.raise_for_status()
+            for j in resp.json().get("jobs", []):
+                link = j.get("applicationLink") or ""
+                results.append({
+                    "id":           "himalayas_" + (j.get("guid") or link).rstrip("/").rsplit("/", 1)[-1],
+                    "title":        j.get("title", ""),
+                    "company":      j.get("companyName", ""),
+                    "description":  j.get("description") or j.get("excerpt") or "",
+                    "salary":       format_salary(j.get("minSalary"), j.get("maxSalary"), j.get("currency"), j.get("salaryPeriod")),
+                    "remote":       True,
+                    "url":          link,
+                    "source":       "Himalayas",
+                    "source_emoji": "🏔",
+                    "posted_at":    datetime.fromtimestamp(j["pubDate"], timezone.utc).strftime("%Y-%m-%d") if j.get("pubDate") else "",
+                    "location":     ", ".join(j.get("locationRestrictions") or []) or "Worldwide",
+                })
+        except Exception as e:
+            log.error(f"Himalayas error: {e}")
+        time.sleep(1)
+    log.info(f"Himalayas -> {len(results)} jobs")
+    return results
 
 def fetch_remotive() -> list:
     results = []
@@ -219,7 +339,7 @@ def fetch_remotive() -> list:
                     "source":       "Remotive",
                     "source_emoji": "🌐",
                     "posted_at":    (j.get("publication_date") or "")[:10],
-                    "location":     "Remote",
+                    "location":     j.get("candidate_required_location") or "Remote",
                 })
         except Exception as e:
             log.error(f"Remotive error: {e}")
@@ -229,15 +349,13 @@ def fetch_remotive() -> list:
 
 def fetch_jobicy() -> list:
     results = []
-    for params in CONFIG["jobicy_queries"]:
+    # جستجوی اول: همه‌ی آگهی‌های بدون محدودیت کشور
+    for params in [{"geo": "anywhere", "count": 100}, *CONFIG["jobicy_queries"]]:
         try:
             resp = requests.get("https://jobicy.com/api/v2/remote-jobs", params=params, timeout=15)
             resp.raise_for_status()
             for j in resp.json().get("jobs", []):
-                lo = j.get("annualSalaryMin")
-                hi = j.get("annualSalaryMax")
-                cur = j.get("annualSalaryCurrency", "USD")
-                sal = f"{cur} {int(lo):,}-{int(hi):,}/yr" if lo and hi else (f"{cur} {int(lo):,}+/yr" if lo else "")
+                sal = format_salary(j.get("salaryMin"), j.get("salaryMax"), j.get("salaryCurrency"), j.get("salaryPeriod"))
                 results.append({
                     "id":           f"jobicy_{j.get('id', '')}",
                     "title":        j.get("jobTitle", ""),
@@ -249,7 +367,7 @@ def fetch_jobicy() -> list:
                     "source":       "Jobicy",
                     "source_emoji": "🟢",
                     "posted_at":    (j.get("pubDate") or "")[:10],
-                    "location":     "Remote",
+                    "location":     j.get("jobGeo") or "Remote",
                 })
         except Exception as e:
             log.error(f"Jobicy error: {e}")
@@ -257,14 +375,21 @@ def fetch_jobicy() -> list:
     log.info(f"Jobicy -> {len(results)} jobs")
     return results
 
+def _is_german(text: str) -> bool:
+    return len(re.findall(r"\b(?:und|der|die|wir|mit|für|dich)\b", text)) > 15
+
 def fetch_arbeitnow() -> list:
     terms = [_word_pattern(t) for t in CONFIG["arbeitnow_terms"]]
+    relocation = CONFIG["relocation"]
     try:
-        resp = requests.get("https://arbeitnow.com/api/job-board-api", timeout=15, headers={"User-Agent": "Mozilla/5.0"})
+        resp = requests.get("https://www.arbeitnow.com/api/job-board-api", timeout=20, headers={"User-Agent": "Mozilla/5.0"},
+                            params={"visa_sponsorship": "true"} if relocation else None)
         resp.raise_for_status()
         results = []
         for j in resp.json().get("data", []):
-            if not j.get("remote"):
+            if not j.get("remote") and not relocation:
+                continue
+            if relocation and _is_german(j.get("description") or ""):
                 continue
             title = (j.get("title") or "").lower()
             desc  = (j.get("description") or "").lower()[:300]
@@ -276,12 +401,13 @@ def fetch_arbeitnow() -> list:
                 "company":      j.get("company_name", ""),
                 "description":  j.get("description", ""),
                 "salary":       "",
-                "remote":       True,
+                "remote":       bool(j.get("remote")),
+                "relocation":   relocation,
                 "url":          j.get("url", ""),
                 "source":       "Arbeitnow",
                 "source_emoji": "🔷",
-                "posted_at":    datetime.now(timezone.utc).strftime("%Y-%m-%d"),
-                "location":     "Remote",
+                "posted_at":    datetime.fromtimestamp(j["created_at"], timezone.utc).strftime("%Y-%m-%d") if j.get("created_at") else "",
+                "location":     j.get("location") or "Germany",
             })
         log.info(f"Arbeitnow -> {len(results)} jobs")
         return results
@@ -290,7 +416,8 @@ def fetch_arbeitnow() -> list:
         return []
 
 def fetch_adzuna() -> list:
-    if not ADZUNA_APP_ID or not ADZUNA_API_KEY:
+    # این منبع فقط آگهی‌های داخل آمریکا رو داره
+    if not ADZUNA_APP_ID or not ADZUNA_API_KEY or CONFIG["country"] != "US":
         return []
     results = []
     for q in CONFIG["adzuna_queries"]:
@@ -315,7 +442,7 @@ def fetch_adzuna() -> list:
                     "source":       "Adzuna",
                     "source_emoji": "🟡",
                     "posted_at":    (j.get("created") or "")[:10],
-                    "location":     j.get("location", {}).get("display_name", "Remote"),
+                    "location":     "USA",
                 })
         except Exception as e:
             log.error(f"Adzuna error ({q}): {e}")
@@ -470,6 +597,13 @@ def is_blacklisted(job: dict) -> tuple:
             return True, kw
     return False, ""
 
+def is_fresh(job: dict) -> bool:
+    today = datetime.now(timezone.utc).date()
+    try:
+        return (today - datetime.strptime((job.get("posted_at") or "")[:10], "%Y-%m-%d").date()).days <= 1
+    except ValueError:
+        return False
+
 def is_too_old(job: dict) -> bool:
     posted = (job.get("posted_at") or "")[:10]
     if not posted:
@@ -486,6 +620,19 @@ def _score_bar(score: int) -> str:
     filled = round(score / 10)
     return "█" * filled + "░" * (10 - filled)
 
+def eligibility_label(job: dict) -> str:
+    label = {
+        "open":       "🟢 از کشور تو می‌تونی اقدام کنی",
+        "region":     "🟡 منطقه‌ای؛ قبل از اقدام شرایط کشورت رو چک کن",
+        "unknown":    "⚪️ کشور مشخص نشده؛ از کارفرما بپرس",
+        "relocation": "🛂 حضوری با ویزا / نقل مکان",
+    }.get(job.get("eligibility"), "")
+    if label and job.get("eligibility") == "open" and not CONFIG["country"]:
+        label = "🟢 از همه‌جای دنیا"
+    if job.get("us_company"):
+        label += "\n⚠️ شرکت آمریکاییه؛ ممکنه به خاطر تحریم نیرو نگیره"
+    return label
+
 def format_job(job: dict, score: int, skills: list) -> str:
     title   = html.escape(job.get("title") or "No Title")
     company = html.escape(job.get("company") or "Unknown")
@@ -498,8 +645,10 @@ def format_job(job: dict, score: int, skills: list) -> str:
     lines = [
         f"💼 <b>{title}</b>",
         f"🏢 {company}",
-        f"📍 {loc}",
+        f"📍 {loc if len(loc) <= 80 else loc[:80].rsplit(',', 1)[0] + ' ...'}",
     ]
+    if eligibility_label(job):
+        lines.append(eligibility_label(job))
     if salary:
         lines.append(f"💰 <b>{html.escape(str(salary))}</b>")
     lines.append(f"📊 {_score_bar(score)} {score}/100")
@@ -643,12 +792,13 @@ def check_telegram() -> None:
              "و TELEGRAM_CHAT_ID رو چک کن.")
 
 def print_preview(qualified: list, stats: dict) -> None:
-    print(f"\n{len(qualified)} qualified jobs | {stats['blacklisted']} filtered | "
+    print(f"\n{len(qualified)} qualified jobs | {stats['closed']} closed to your country | {stats['blacklisted']} filtered | "
           f"{stats['low_score']} low score | {stats['old']} old | {stats['seen']} duplicates\n")
     for i, (job, score, skills) in enumerate(qualified, 1):
         if i == MAX_JOBS_PER_RUN + 1:
             print(f"--- over the limit of {MAX_JOBS_PER_RUN}, left for later runs ---")
-        print(f"{i:>3}. [{score:>3}] {job.get('title')} — {job.get('company') or 'Unknown'} ({job.get('source')})")
+        print(f"{i:>3}. [{score:>3}] {job.get('title')} — {job.get('company') or 'Unknown'} ({job.get('source')}) "
+              f"<{job.get('eligibility')}: {(job.get('location') or '')[:40]}>{' US company' if job.get('us_company') else ''}")
         if skills:
             print(f"           {', '.join(skills)}")
         print(f"           {job.get('url')}")
@@ -660,6 +810,9 @@ def collect_jobs() -> tuple:
 
     # ── منابع رایگان ─────────────────────────────────────────────────────────
     for fn, name in [
+        (fetch_weworkremotely, "We Work Remotely"),
+        (fetch_himalayas, "Himalayas"),
+        (fetch_remoteok, "Remote OK"),
         (fetch_remotive, "Remotive"),
         (fetch_jobicy, "Jobicy"),
         (fetch_arbeitnow, "Arbeitnow"),
@@ -697,7 +850,7 @@ def select_jobs(raw_jobs: list, seen_jobs: dict) -> tuple:
     # ── فیلتر + امتیازدهی ────────────────────────────────────────────────────
     seen_ids = set()
     title_keys = set()
-    stats = {"blacklisted": 0, "seen": 0, "old": 0, "low_score": 0}
+    stats = {"closed": 0, "blacklisted": 0, "seen": 0, "old": 0, "low_score": 0}
     qualified = []
 
     for job in raw_jobs:
@@ -730,6 +883,16 @@ def select_jobs(raw_jobs: list, seen_jobs: dict) -> tuple:
                 seen_jobs[jid] = True
                 continue
 
+            if job.get("relocation"):
+                job = {**job, "eligibility": "relocation"}
+            else:
+                status, us_company = classify(job, CONFIG["country"])
+                if status == "closed":
+                    stats["closed"] += 1
+                    seen_jobs[jid] = True
+                    continue
+                job = {**job, "eligibility": status, "us_company": us_company}
+
             score, skills = calculate_fit_score(job)
             if score < MIN_FIT_SCORE:
                 stats["low_score"] += 1
@@ -743,7 +906,7 @@ def select_jobs(raw_jobs: list, seen_jobs: dict) -> tuple:
     qualified.sort(key=lambda x: x[1], reverse=True)
 
     log.info(
-        f"Qualified: {len(qualified)} | BL: {stats['blacklisted']} | "
+        f"Qualified: {len(qualified)} | Closed: {stats['closed']} | BL: {stats['blacklisted']} | "
         f"Seen: {stats['seen']} | Old: {stats['old']} | Low: {stats['low_score']}"
     )
     return qualified, stats
@@ -775,6 +938,7 @@ def main(dry_run: bool = False) -> None:
             f"🔍 <b>Daily Report</b>\n📅 {now}\n\n"
             f"No qualified jobs found.\n\n"
             f"📌 {sources_line or 'No sources'}\n"
+            f"🌍 {stats['closed']} closed to your country | "
             f"⛔ {stats['blacklisted']} filtered | "
             f"📉 {stats['low_score']} low score | "
             f"🔁 {stats['seen']} duplicates | "
@@ -787,6 +951,7 @@ def main(dry_run: bool = False) -> None:
         f"🤖 <b>New {html.escape(CONFIG['name'])} Jobs</b>\n"
         f"📅 {now}\n\n"
         f"✅ <b>{len(qualified)}</b> jobs (sorted by fit)\n"
+        f"🌍 {stats['closed']} closed to your country | "
         f"⛔ {stats['blacklisted']} filtered | "
         f"📉 {stats['low_score']} low | "
         f"🔁 {stats['seen']} dupes\n\n"
