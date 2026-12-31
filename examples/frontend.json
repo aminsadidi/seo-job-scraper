@@ -1,0 +1,32 @@
+{
+  "name": "Frontend",
+  "skills": ["react", "javascript", "typescript", "css", "html", "tailwind", "next.js", "vue", "git", "figma"],
+  "title_keywords": ["frontend", "front-end", "front end", "react", "vue", "javascript"],
+  "boost_keywords": {
+    "react": 20, "typescript": 15, "next.js": 12, "vue": 10,
+    "junior": 18, "entry level": 15, "associate": 12,
+    "part-time": 8, "contract": 5, "remote-first": 8, "async": 5
+  },
+  "blacklist_keywords": [
+    "us residents only", "must reside in us", "must be located in us",
+    "must be based in the us", "must be authorized to work in the us",
+    "native english speaker only", "10+ years", "8+ years", "7+ years"
+  ],
+  "jsearch_queries": {
+    "1": ["Junior Frontend Developer remote", "React Developer remote"],
+    "2": ["Vue.js Developer remote", "JavaScript Developer remote"],
+    "3": ["UI Developer remote", "Frontend Engineer remote"]
+  },
+  "remotive_queries": [
+    {"search": "frontend", "limit": 20},
+    {"search": "react", "limit": 20}
+  ],
+  "jobicy_queries": [
+    {"tag": "frontend", "count": 20},
+    {"tag": "react", "count": 20}
+  ],
+  "adzuna_queries": ["frontend developer", "react developer"],
+  "findwork_search": "react",
+  "arbeitnow_terms": ["frontend", "front-end", "react", "vue", "javascript"],
+  "findwork_terms": ["frontend", "front-end", "react", "vue", "javascript"]
+}

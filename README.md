@@ -1,10 +1,12 @@
 # 🤖 ربات یابنده شغل ریموت (Remote Job Scraper Bot)
 
+[![Tests](https://github.com/aminsadidi/seo-job-scraper/actions/workflows/tests.yml/badge.svg)](https://github.com/aminsadidi/seo-job-scraper/actions/workflows/tests.yml)
+
 این ربات هر روز آگهی‌های شغلی ریموت و دورکاری رو از سایت‌های مختلف پیدا می‌کنه و مستقیم به تلگرامت می‌فرسته.
 
 **کاملاً رایگانه و هیچ نیازی به خرید سرور یا هاست نداری.** ربات روی GitHub Actions به صورت خودکار اجرا میشه.
 
-> 💡 این ربات الان روی **SEO** تنظیم شده، ولی با چند تغییر ساده می‌تونی برای **هر فیلد شغلی** ازش استفاده کنی.
+> 💡 این ربات الان روی **SEO** تنظیم شده، ولی با یک فایل `config.json` می‌تونی برای **هر فیلد شغلی** ازش استفاده کنی.
 
 ---
 
@@ -210,65 +212,49 @@ Keep it under 250 words, be targeted to the job requirements, and end with a cal
 
 ## 🎯 سفارشی‌سازی برای فیلدهای شغلی دیگه
 
-### ۱. عبارات جستجو (`JSEARCH_QUERIES`)
+لازم نیست به کد دست بزنی. همه‌ی تنظیمات توی یک فایل `config.json` کنار `bot.py` قرار می‌گیره:
 
-فایل `bot.py` رو باز کن و بخش `JSEARCH_QUERIES` رو تغییر بده:
+1. یکی از نمونه‌ها رو باز کن: [`examples/frontend.json`](examples/frontend.json) یا [`examples/data-ai.json`](examples/data-ai.json)
+2. توی ریپوی خودت **Add file** → **Create new file** رو بزن و اسمش رو بذار `config.json`
+3. محتوای نمونه رو paste کن، تغییرش بده و **Commit** کن
 
-```python
-# نمونه SEO (پیش‌فرض):
-JSEARCH_QUERIES = {
-    1: ["Junior SEO remote", "Technical SEO remote", "SEO Python remote"],
-    2: ["SEO Content Editor remote", "WordPress SEO Specialist remote"],
-    3: ["on-page SEO specialist remote", "SEO copywriter remote"],
-}
+اگه `config.json` نسازی، ربات مثل قبل روی **SEO** کار می‌کنه.
 
-# نمونه Front-end Developer:
-JSEARCH_QUERIES = {
-    1: ["Junior Frontend Developer remote", "React Developer remote"],
-    2: ["Vue.js Developer remote", "JavaScript Developer remote"],
-    3: ["UI Developer remote", "Frontend Engineer remote"],
-}
-```
+| کلید | کارش |
+|------|------|
+| `name` | اسم حوزه در پیام تلگرام |
+| `skills` | مهارت‌های تو؛ هر کدوم ۷ امتیاز (Secret به اسم `USER_SKILLS` بهش اولویت داره) |
+| `title_keywords` | اگه یکیشون توی عنوان باشه، ۱۲ امتیاز |
+| `boost_keywords` | کلمه و امتیازش، مثلاً `{"react": 20}` |
+| `blacklist_keywords` | آگهی‌های دارای این کلمات حذف میشن؛ `[]` یعنی هیچی حذف نشه |
+| `min_fit_score` | حداقل امتیاز برای ارسال (پیش‌فرض ۳۵) |
+| `max_jobs_per_run` | حداکثر آگهی در هر اجرا (پیش‌فرض ۲۰) |
+| `max_job_age_days` | حداکثر سن آگهی به روز (پیش‌فرض ۷) |
+| `jsearch_queries` | جستجوهای JSearch؛ `"1"` و `"2"` هر روز، `"3"` فقط روزهای زوج |
+| `remotive_queries` / `jobicy_queries` | پارامترهای جستجو در این دو سایت |
+| `adzuna_queries` / `findwork_search` | عبارت جستجو در این دو سایت |
+| `arbeitnow_terms` / `findwork_terms` | فقط آگهی‌های دارای یکی از این عبارت‌ها نگه داشته میشن |
 
-> 💡 عدد ۱ = هر روز، عدد ۲ = هر روز، عدد ۳ = فقط روزهای زوج
+- هر کلیدی که ننویسی، مقدار پیش‌فرض SEO رو می‌گیره. همه‌ی پیش‌فرض‌ها توی [`job_config.py`](job_config.py) هستن.
+- اگه اسم کلید یا مقدارش اشتباه باشه، ربات اجرا نمیشه و لاگ دقیقاً میگه کدوم.
+- پرامپت Cover Letter جداست؛ `prompt.txt` رو هم برای حوزه‌ی خودت عوض کن.
+- Cloudflare Worker فعلاً فقط آگهی‌های SEO و محتوا رو می‌گیره. برای حوزه‌ی دیگه، `SEO_TAGS`، `SEO_TERMS` و `feeds` رو توی `cf_worker.js` تغییر بده.
 
-### ۲. مهارت‌های شما (`USER_SKILLS`)
+---
 
-توی GitHub Secrets یک Secret جدید بساز:
-- Name: `USER_SKILLS`
-- Value: مهارت‌هات رو comma-separated بنویس
+## 🌍 ربات کجاها رو می‌گرده؟
 
-```
-react, javascript, typescript, css, html, tailwind, next.js, git, figma
-```
+| منبع | نیاز به کلید |
+|------|--------------|
+| Remotive، Jobicy، Arbeitnow، FindWork | ندارد |
+| Adzuna (فقط آگهی‌های آمریکا) | `ADZUNA_APP_ID` و `ADZUNA_API_KEY` |
+| Remote OK، We Work Remotely | `CF_WORKER_URL` |
+| JSearch (گوگل، لینکدین، ایندید و...) | `RAPIDAPI_KEY` |
 
-### ۳. کلمات ممنوعه (`BLACKLIST_KEYWORDS`)
+> ⚠️ ربات نمی‌تونه تشخیص بده کدوم شرکت‌ها از ایران نیرو نمی‌گیرن. عبارت‌هایی که توی این آگهی‌ها می‌بینی رو به `blacklist_keywords` اضافه کن.
 
-آگهی‌هایی که این کلمات رو دارن حذف میشن:
+---
 
-```python
-BLACKLIST_KEYWORDS = [
-    "us residents only", "must reside in us", "must be located in us",
-    "must be based in the us", "must be authorized to work in the us",
-    "native english speaker only",
-    "10+ years", "8+ years", "7+ years",
-    "senior", "lead", "staff", "principal", "director", "head of", "vp of",
-]
-```
-
-### ۴. کلمات تقویت‌کننده (`BOOST_KEYWORDS`)
-
-آگهی‌هایی که این کلمات رو دارن امتیاز بیشتر می‌گیرن:
-
-```python
-BOOST_KEYWORDS = {
-    "technical seo": 20, "python": 18, "wordpress": 15,
-    "junior": 18, "entry level": 15, "associate": 12,
-    "seo specialist": 12, "seo editor": 12, "content editor": 10,
-    "on-page": 10, "part-time": 8, "contract": 5,
-    "remote-first": 8, "async": 5, "flexible": 4,
-}
-```
 ## 🔍 راه اندازی موتور پیشرفته JSearch via RapidAPI (اختیاری)
 
 ربات به طور پیش فرض از منابع رایگان (مثل Remotive و Jobicy) استفاده میکند. اما منابع رایگان فقط اگهی هایی را نشان میدهند که کارفرما مستقیما در خود ان بوردها ثبت کرده باشد. اگر میخواهید ربات تمام سطح وب شامل لینکدین (LinkedIn)، ایندید (Indeed)، زیپ ریکروتر و دایرکتوری های شرکتی را شخم بزند، باید موتور JSearch را روشن کنید.
@@ -305,12 +291,13 @@ BOOST_KEYWORDS = {
 |------|--------|
 | پیام نمیاد | Actions → آخرین run → لاگ رو بخون |
 | Token not set | Secret رو چک کن — اسمش دقیقاً درست باشه |
+| ربات بعد از مدتی خودش اجرا نمیشه | گیت‌هاب بعد از ۶۰ روز بی‌فعالیتی ریپو، اجرای زمان‌بندی‌شده رو خاموش می‌کنه. Actions → **Job Search Bot** → **Enable workflow** |
 | آگهی کم میاد | طبیعیه! ممکنه بعضی روزها آگهی جدید نباشه |
 | Cover Letter کار نمی‌کنه | مطمئن شو لینک آگهی معتبر باشه |
-| آگهی‌های نامرتبط میاد | `BOOST_KEYWORDS` و `BLACKLIST_KEYWORDS` رو تنظیم کن |
+| آگهی‌های نامرتبط میاد | `boost_keywords` و `blacklist_keywords` رو توی `config.json` تنظیم کن |
 
 ---
 
 ## 📄 لایسنس
 
-MIT — هر کاری می‌خوای باهاش بکن ✌️
+[MIT](LICENSE) — هر کاری می‌خوای باهاش بکن ✌️

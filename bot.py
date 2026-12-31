@@ -45,6 +45,8 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
+from job_config import load_config
+
 try:
     import gspread
     from google.oauth2.service_account import Credentials
@@ -63,6 +65,7 @@ logging.basicConfig(
 log = logging.getLogger(__name__)
 
 load_dotenv()
+CONFIG = load_config(SCRIPT_DIR)
 
 TELEGRAM_TOKEN   = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
@@ -78,46 +81,27 @@ ADZUNA_API_KEY   = os.environ.get("ADZUNA_API_KEY", "")
 
 SEEN_JOBS_FILE   = SCRIPT_DIR / "seen_jobs.txt"
 MAX_SEEN_JOBS    = 3000
-MAX_JOBS_PER_RUN = 20
-MIN_FIT_SCORE    = 35
-MAX_JOB_AGE_DAYS = 7
+MAX_JOBS_PER_RUN = CONFIG["max_jobs_per_run"]
+MIN_FIT_SCORE    = CONFIG["min_fit_score"]
+MAX_JOB_AGE_DAYS = CONFIG["max_job_age_days"]
 
-JSEARCH_QUERIES = {
-    1: ["Junior SEO remote", "Technical SEO remote", "SEO Python remote"],
-    2: ["SEO Content Editor remote", "WordPress SEO Specialist remote"],
-    3: ["on-page SEO specialist remote", "SEO copywriter remote"],
-}
+JSEARCH_QUERIES = {int(k): v for k, v in CONFIG["jsearch_queries"].items()}
 
-_DEFAULT_SKILLS = [
-    "python", "wordpress", "technical seo", "on-page seo",
-    "screaming frog", "ahrefs", "semrush", "google analytics",
-    "google search console", "content", "keyword research",
-    "html", "cms", "link building", "schema",
-]
+# USER_SKILLS اگه پر باشه، به skills در config اولویت داره
 _user_skills_env = os.environ.get("USER_SKILLS", "")
-MY_SKILLS = [s.strip().lower() for s in _user_skills_env.split(",") if s.strip()] if _user_skills_env else _DEFAULT_SKILLS
+MY_SKILLS = [s.strip().lower() for s in _user_skills_env.split(",") if s.strip()] if _user_skills_env else [s.lower() for s in CONFIG["skills"]]
 
-BLACKLIST_KEYWORDS = [
-    "us residents only", "must reside in us", "must be located in us",
-    "must be based in the us", "must be based in us",
-    "must be authorized to work in the us",
-    "senior seo", "head of seo", "director of seo", "vp of",
-    "agency", "full stack", "fullstack",
-    "native english speaker only",
-    "10+ years", "8+ years", "7+ years",
-]
+BLACKLIST_KEYWORDS = CONFIG["blacklist_keywords"]
+BOOST_KEYWORDS     = CONFIG["boost_keywords"]
 
-BOOST_KEYWORDS = {
-    "technical seo": 20, "python": 18, "wordpress": 15,
-    "junior": 18, "entry level": 15, "associate": 12,
-    "seo specialist": 12, "seo editor": 12, "content editor": 10,
-    "on-page": 10, "part-time": 8, "contract": 5,
-    "remote-first": 8, "async": 5, "flexible": 4,
-}
+def _word_pattern(word: str) -> re.Pattern:
+    # به جای \b، تا کلماتی مثل c++ و c# و .net هم درست پیدا بشن
+    return re.compile(r"(?<!\w)" + re.escape(word) + r"(?!\w)", re.I)
 
-_SKILL_PATTERNS   = {s: re.compile(r"\b" + re.escape(s) + r"\b", re.I) for s in MY_SKILLS}
-_BOOST_PATTERNS   = {kw: re.compile(r"\b" + re.escape(kw) + r"\b", re.I) for kw in BOOST_KEYWORDS}
-_BLACKLIST_PATTERNS = {kw: re.compile(r"\b" + re.escape(kw.lower()) + r"\b", re.I) for kw in BLACKLIST_KEYWORDS}
+_SKILL_PATTERNS     = {s: _word_pattern(s) for s in MY_SKILLS}
+_BOOST_PATTERNS     = {kw: _word_pattern(kw) for kw in BOOST_KEYWORDS}
+_BLACKLIST_PATTERNS = {kw: _word_pattern(kw) for kw in BLACKLIST_KEYWORDS}
+_TITLE_PATTERNS     = [_word_pattern(kw) for kw in CONFIG["title_keywords"]]
 
 # ── Prompt Template ─────────────────────────────────────────────────────────
 
@@ -177,7 +161,7 @@ def calculate_fit_score(job: dict) -> tuple:
             matched_skills.append(skill)
             score += 7
 
-    if re.search(r"\bseo\b", title):
+    if any(p.search(title) for p in _TITLE_PATTERNS):
         score += 12
     if job.get("salary"):
         score += 10
@@ -191,15 +175,10 @@ def calculate_fit_score(job: dict) -> tuple:
 # ── Free Sources ────────────────────────────────────────────────────────────
 
 def fetch_remotive() -> list:
-    endpoints = [
-        "https://remotive.com/api/remote-jobs?category=seo&limit=20",
-        "https://remotive.com/api/remote-jobs?search=technical+seo&limit=10",
-        "https://remotive.com/api/remote-jobs?search=seo+content&limit=10",
-    ]
     results = []
-    for url in endpoints:
+    for params in CONFIG["remotive_queries"]:
         try:
-            resp = requests.get(url, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
+            resp = requests.get("https://remotive.com/api/remote-jobs", params=params, timeout=15, headers={"User-Agent": "Mozilla/5.0"})
             resp.raise_for_status()
             for j in resp.json().get("jobs", []):
                 results.append({
@@ -222,15 +201,10 @@ def fetch_remotive() -> list:
     return results
 
 def fetch_jobicy() -> list:
-    endpoints = [
-        "https://jobicy.com/api/v2/remote-jobs?tag=seo&count=20",
-        "https://jobicy.com/api/v2/remote-jobs?tag=content-marketing&count=15",
-        "https://jobicy.com/api/v2/remote-jobs?tag=wordpress&count=10",
-    ]
     results = []
-    for url in endpoints:
+    for params in CONFIG["jobicy_queries"]:
         try:
-            resp = requests.get(url, timeout=15)
+            resp = requests.get("https://jobicy.com/api/v2/remote-jobs", params=params, timeout=15)
             resp.raise_for_status()
             for j in resp.json().get("jobs", []):
                 lo = j.get("annualSalaryMin")
@@ -257,7 +231,7 @@ def fetch_jobicy() -> list:
     return results
 
 def fetch_arbeitnow() -> list:
-    SEO_TERMS = ["seo", "search engine optimization", "content editor", "technical seo", "wordpress seo"]
+    terms = [t.lower() for t in CONFIG["arbeitnow_terms"]]
     try:
         resp = requests.get("https://arbeitnow.com/api/job-board-api", timeout=15, headers={"User-Agent": "Mozilla/5.0"})
         resp.raise_for_status()
@@ -267,7 +241,7 @@ def fetch_arbeitnow() -> list:
                 continue
             title = (j.get("title") or "").lower()
             desc  = (j.get("description") or "").lower()[:300]
-            if not any(t in title or t in desc for t in SEO_TERMS):
+            if not any(t in title or t in desc for t in terms):
                 continue
             results.append({
                 "id":           f"arbeitnow_{j.get('slug', '')}",
@@ -292,7 +266,7 @@ def fetch_adzuna() -> list:
     if not ADZUNA_APP_ID or not ADZUNA_API_KEY:
         return []
     results = []
-    for q in ["seo", "technical seo", "seo specialist"]:
+    for q in CONFIG["adzuna_queries"]:
         try:
             resp = requests.get(
                 f"https://api.adzuna.com/v1/api/jobs/us/search/1",
@@ -323,11 +297,11 @@ def fetch_adzuna() -> list:
     return results
 
 def fetch_findwork() -> list:
-    SEO_TERMS = ["seo", "search engine", "content editor", "wordpress", "technical seo", "organic", "keyword"]
+    terms = [t.lower() for t in CONFIG["findwork_terms"]]
     try:
         resp = requests.get(
             "https://findwork.dev/api/jobs/",
-            params={"search": "seo", "remote": "true", "order_by": "-date_posted"},
+            params={"search": CONFIG["findwork_search"], "remote": "true", "order_by": "-date_posted"},
             headers={"User-Agent": "Mozilla/5.0 (compatible; SEOJobBot/5.0)"},
             timeout=15,
         )
@@ -339,7 +313,7 @@ def fetch_findwork() -> list:
         for j in resp.json().get("results", []):
             title = (j.get("role") or "").lower()
             desc  = (j.get("text") or "").lower()[:500]
-            if not any(t in title or t in desc for t in SEO_TERMS):
+            if not any(t in title or t in desc for t in terms):
                 continue
             results.append({
                 "id":           f"findwork_{j.get('id', '')}",
@@ -733,7 +707,7 @@ def main() -> None:
         return
 
     send_telegram(
-        f"🤖 <b>New SEO Jobs</b>\n"
+        f"🤖 <b>New {html.escape(CONFIG['name'])} Jobs</b>\n"
         f"📅 {now}\n\n"
         f"✅ <b>{len(qualified)}</b> jobs (sorted by fit)\n"
         f"⛔ {stats['blacklisted']} filtered | "
