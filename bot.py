@@ -96,28 +96,34 @@ ADZUNA_API_KEY   = os.environ.get("ADZUNA_API_KEY", "")
 
 SEEN_JOBS_FILE   = SCRIPT_DIR / "seen_jobs.txt"
 MAX_SEEN_JOBS    = 3000
-MAX_JOBS_PER_RUN = CONFIG["max_jobs_per_run"]
-MIN_FIT_SCORE    = CONFIG["min_fit_score"]
-MAX_JOB_AGE_DAYS = CONFIG["max_job_age_days"]
-
-JSEARCH_QUERIES = {int(k): v for k, v in CONFIG["jsearch_queries"].items()}
-
-# USER_SKILLS اگه پر باشه، به skills در config اولویت داره
-_user_skills_env = os.environ.get("USER_SKILLS", "")
-MY_SKILLS = [s.strip().lower() for s in _user_skills_env.split(",") if s.strip()] if _user_skills_env else [s.lower() for s in CONFIG["skills"]]
-
-BLACKLIST_KEYWORDS = CONFIG["blacklist_keywords"]
-BOOST_KEYWORDS     = CONFIG["boost_keywords"]
 
 def _word_pattern(word: str) -> re.Pattern:
     # به جای \b، تا کلماتی مثل c++ و c# و .net هم درست پیدا بشن
     return re.compile(r"(?<!\w)" + re.escape(word) + r"(?!\w)", re.I)
 
-_SKILL_PATTERNS     = {s: _word_pattern(s) for s in MY_SKILLS}
-_BOOST_PATTERNS     = {kw: _word_pattern(kw) for kw in BOOST_KEYWORDS}
-_BLACKLIST_PATTERNS = {kw: _word_pattern(kw) for kw in BLACKLIST_KEYWORDS}
-_PENALTY_PATTERNS   = [(_word_pattern(kw), pts) for kw, pts in CONFIG["title_penalties"].items()]
-_TITLE_PATTERNS     = [_word_pattern(kw) for kw in CONFIG["title_keywords"]]
+def configure(config: dict, user_skills: str = "") -> None:
+    """تنظیمات شغل رو فعال می‌کنه؛ user_skills اگه پر باشه به skills اولویت داره"""
+    global CONFIG, MAX_JOBS_PER_RUN, MIN_FIT_SCORE, MAX_JOB_AGE_DAYS, JSEARCH_QUERIES
+    global MY_SKILLS, BLACKLIST_KEYWORDS, BOOST_KEYWORDS
+    global _SKILL_PATTERNS, _BOOST_PATTERNS, _BLACKLIST_PATTERNS, _PENALTY_PATTERNS, _TITLE_PATTERNS
+
+    CONFIG = config
+    MAX_JOBS_PER_RUN   = config["max_jobs_per_run"]
+    MIN_FIT_SCORE      = config["min_fit_score"]
+    MAX_JOB_AGE_DAYS   = config["max_job_age_days"]
+    JSEARCH_QUERIES    = {int(k): v for k, v in config["jsearch_queries"].items()}
+    skills             = user_skills.split(",") if user_skills else config["skills"]
+    MY_SKILLS          = [s.strip().lower() for s in skills if s.strip()]
+    BLACKLIST_KEYWORDS = config["blacklist_keywords"]
+    BOOST_KEYWORDS     = config["boost_keywords"]
+
+    _SKILL_PATTERNS     = {s: _word_pattern(s) for s in MY_SKILLS}
+    _BOOST_PATTERNS     = {kw: _word_pattern(kw) for kw in BOOST_KEYWORDS}
+    _BLACKLIST_PATTERNS = {kw: _word_pattern(kw) for kw in BLACKLIST_KEYWORDS}
+    _PENALTY_PATTERNS   = [(_word_pattern(kw), pts) for kw, pts in config["title_penalties"].items()]
+    _TITLE_PATTERNS     = [_word_pattern(kw) for kw in config["title_keywords"]]
+
+configure(CONFIG, os.environ.get("USER_SKILLS", ""))
 
 # ── Prompt Template ─────────────────────────────────────────────────────────
 
@@ -252,7 +258,7 @@ def fetch_jobicy() -> list:
     return results
 
 def fetch_arbeitnow() -> list:
-    terms = [t.lower() for t in CONFIG["arbeitnow_terms"]]
+    terms = [_word_pattern(t) for t in CONFIG["arbeitnow_terms"]]
     try:
         resp = requests.get("https://arbeitnow.com/api/job-board-api", timeout=15, headers={"User-Agent": "Mozilla/5.0"})
         resp.raise_for_status()
@@ -262,7 +268,7 @@ def fetch_arbeitnow() -> list:
                 continue
             title = (j.get("title") or "").lower()
             desc  = (j.get("description") or "").lower()[:300]
-            if not any(t in title or t in desc for t in terms):
+            if not any(t.search(title) or t.search(desc) for t in terms):
                 continue
             results.append({
                 "id":           f"arbeitnow_{j.get('slug', '')}",
@@ -318,7 +324,7 @@ def fetch_adzuna() -> list:
     return results
 
 def fetch_findwork() -> list:
-    terms = [t.lower() for t in CONFIG["findwork_terms"]]
+    terms = [_word_pattern(t) for t in CONFIG["findwork_terms"]]
     try:
         resp = requests.get(
             "https://findwork.dev/api/jobs/",
@@ -334,7 +340,7 @@ def fetch_findwork() -> list:
         for j in resp.json().get("results", []):
             title = (j.get("role") or "").lower()
             desc  = (j.get("text") or "").lower()[:500]
-            if not any(t in title or t in desc for t in terms):
+            if not any(t.search(title) or t.search(desc) for t in terms):
                 continue
             results.append({
                 "id":           f"findwork_{j.get('id', '')}",
@@ -647,17 +653,8 @@ def print_preview(qualified: list, stats: dict) -> None:
             print(f"           {', '.join(skills)}")
         print(f"           {job.get('url')}")
 
-def main(dry_run: bool = False) -> None:
-    if not dry_run:
-        check_required_settings()
-        check_telegram()
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    log.info(f"=== SEO Job Scraper v5.0 started at {now} ===")
-
-    seen_jobs = load_seen_jobs()
-    sheets = None if dry_run else get_sheets_client()
-    ensure_sheet_headers(sheets)
-
+def collect_jobs() -> tuple:
+    """آگهی‌های همه‌ی منابع + تعداد هر منبع"""
     raw_jobs = []
     source_counts = {}
 
@@ -693,7 +690,10 @@ def main(dry_run: bool = False) -> None:
                 log.error(f"JSearch '{query}': {e}")
             time.sleep(1.5)
     source_counts["JSearch"] = jsearch_total
+    return raw_jobs, source_counts
 
+def select_jobs(raw_jobs: list, seen_jobs: dict) -> tuple:
+    """آگهی‌های مناسب به ترتیب امتیاز؛ ردشده‌ها به seen_jobs اضافه میشن"""
     # ── فیلتر + امتیازدهی ────────────────────────────────────────────────────
     seen_ids = set()
     title_keys = set()
@@ -746,6 +746,21 @@ def main(dry_run: bool = False) -> None:
         f"Qualified: {len(qualified)} | BL: {stats['blacklisted']} | "
         f"Seen: {stats['seen']} | Old: {stats['old']} | Low: {stats['low_score']}"
     )
+    return qualified, stats
+
+def main(dry_run: bool = False) -> None:
+    if not dry_run:
+        check_required_settings()
+        check_telegram()
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    log.info(f"=== SEO Job Scraper v5.0 started at {now} ===")
+
+    seen_jobs = load_seen_jobs()
+    sheets = None if dry_run else get_sheets_client()
+    ensure_sheet_headers(sheets)
+
+    raw_jobs, source_counts = collect_jobs()
+    qualified, stats = select_jobs(raw_jobs, seen_jobs)
 
     if dry_run:
         print_preview(qualified, stats)
