@@ -17,10 +17,7 @@
     "2": ["Data Analyst remote", "AI Engineer remote"],
     "3": ["NLP Engineer remote", "Data Engineer remote"]
   },
-  "remotive_queries": [
-    {"search": "machine learning", "limit": 20},
-    {"search": "data", "limit": 20}
-  ],
+  "remotive_queries": [{"search": "data"}],
   "jobicy_queries": [
     {"tag": "machine learning", "count": 20},
     {"tag": "python", "count": 20}

@@ -17,10 +17,7 @@
     "2": ["Vue.js Developer remote", "JavaScript Developer remote"],
     "3": ["UI Developer remote", "Frontend Engineer remote"]
   },
-  "remotive_queries": [
-    {"search": "frontend", "limit": 20},
-    {"search": "react", "limit": 20}
-  ],
+  "remotive_queries": [{"search": "frontend"}],
   "jobicy_queries": [
     {"tag": "frontend", "count": 20},
     {"tag": "react", "count": 20}

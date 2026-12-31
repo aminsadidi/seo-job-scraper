@@ -46,14 +46,11 @@ DEFAULTS = {
         "2": ["SEO Content Editor remote", "WordPress SEO Specialist remote"],
         "3": ["on-page SEO specialist remote", "SEO copywriter remote"],
     },
-    "remotive_queries": [
-        {"category": "seo", "limit": 20},
-        {"search": "technical seo", "limit": 10},
-        {"search": "seo content", "limit": 10},
-    ],
+    # API رایگان Remotive فعلاً جستجو رو نادیده می‌گیره و همیشه همون لیست رو میده؛ یک درخواست کافیه
+    "remotive_queries": [{"search": "seo"}],
     "jobicy_queries": [
         {"tag": "seo", "count": 20},
-        {"tag": "content-marketing", "count": 15},
+        {"tag": "content marketing", "count": 15},
         {"tag": "wordpress", "count": 10},
     ],
     "adzuna_queries": ["seo", "technical seo", "seo specialist"],

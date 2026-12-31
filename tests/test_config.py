@@ -93,5 +93,5 @@ def test_sources_use_the_configured_searches(bot_with, monkeypatch):
     monkeypatch.setattr(b, "ADZUNA_APP_ID", "x")
     monkeypatch.setattr(b, "ADZUNA_API_KEY", "x")
     b.fetch_remotive(), b.fetch_jobicy(), b.fetch_adzuna(), b.fetch_findwork()
-    assert len(calls) == 7
+    assert len(calls) == 6
     assert "seo" not in str(calls).lower()
