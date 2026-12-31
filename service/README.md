@@ -9,12 +9,11 @@
 1. توی [Cloudflare](https://dash.cloudflare.com) ثبت‌نام کن (رایگان) و یک بار صفحه‌ی **Workers & Pages** رو باز کن تا آدرس `workers.dev` برات ساخته بشه.
 2. برو به [API Tokens](https://dash.cloudflare.com/profile/api-tokens) → **Create Token** → قالب **Edit Cloudflare Workers** → فقط اکانت خودت رو انتخاب کن و توکن رو بساز.
 3. توی ریپو، **Settings → Secrets and variables → Actions**، یک Secret به اسم `CLOUDFLARE_API_TOKEN` با همون مقدار بساز.
-4. با [BotFather](https://t.me/BotFather) یک ربات **جدید** برای عموم بساز و توکنش رو در Secret به اسم `SERVICE_BOT_TOKEN` بذار.
-5. برو به **Actions → Shared bot 🌍 → Run workflow**.
+4. برو به **Actions → Shared bot 🌍 → Run workflow**.
 
 بعد از تموم شدن اجرا، رباتت رو باز کن و **Start** رو بزن. از اینجا به بعد هر روز صبح خودش کار می‌کنه.
 
-ربات شخصی خودت (`TELEGRAM_BOT_TOKEN`) جداست و تغییری نمی‌کنه.
+همون رباتی که `TELEGRAM_BOT_TOKEN` بهش وصله عمومی میشه و هر کسی می‌تونه Start بزنه. پیام‌های روزانه‌ی خودت هم مثل قبل میان. اگه ترجیح میدی ربات عمومی جدا باشه، توکنش رو در Secret به اسم `SERVICE_BOT_TOKEN` بذار.
 
 ## چطور کار می‌کنه؟
 
