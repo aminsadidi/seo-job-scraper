@@ -127,3 +127,18 @@ def test_channel_gets_open_jobs_from_different_companies(run, monkeypatch):
     messages, reports = run([user("1", sent=["a", "b", "c", "d", "e"])], jobs, channel_sent=["e"])
     assert "t.me" not in messages["@c"] and "@job_bot" in messages["@c"]
     assert reports == [{"chat": "channel", "sent": ["a", "d"]}]
+
+
+def test_waits_for_a_new_worker_address(monkeypatch):
+    answers = [daily.requests.exceptions.ConnectionError(), Response(503), Response(data=1)]
+
+    def request(*args, **kwargs):
+        answer = answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        answer.raise_for_status = lambda: None
+        return answer
+
+    monkeypatch.setattr(daily.requests, "request", request)
+    monkeypatch.setattr(daily, "real_sleep", lambda s: None)
+    assert daily.service("GET", "/subscribers").json() == 1

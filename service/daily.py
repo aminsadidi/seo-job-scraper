@@ -34,7 +34,10 @@ JOBS_IN_CHANNEL = 5
 MIN_REPORTS = 3  # کمتر از این تعداد گزارش نشون داده نمیشه
 MAX_SOURCE_REQUESTS = 200
 
+RETRY_WAITS = (5, 15, 30, 60, 60)
+
 real_get = requests.get
+real_sleep = time.sleep
 
 
 def derive(purpose: str) -> str:
@@ -42,8 +45,17 @@ def derive(purpose: str) -> str:
 
 
 def service(method: str, path: str, **kwargs):
-    resp = requests.request(method, SERVICE_URL + path, timeout=30,
-                            headers={"Authorization": f"Bearer {derive('api')}"}, **kwargs)
+    # آدرس تازه‌ی workers.dev چند دقیقه طول می‌کشه تا فعال بشه؛ همه‌ی درخواست‌ها قابل تکرارن
+    for wait in (*RETRY_WAITS, None):
+        try:
+            resp = requests.request(method, SERVICE_URL + path, timeout=30,
+                                    headers={"Authorization": f"Bearer {derive('api')}"}, **kwargs)
+            if resp.status_code < 500 or wait is None:
+                break
+        except requests.exceptions.ConnectionError:
+            if wait is None:
+                raise
+        real_sleep(wait)
     resp.raise_for_status()
     return resp
 
