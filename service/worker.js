@@ -131,7 +131,7 @@ export default {
         return new Response("Forbidden", { status: 403 });
       if (pathname === "/subscribers" && request.method === "GET") {
         const { users, ...rest } = await store.list();
-        return Response.json({ ...rest, users: users.map(({ sub, ...user }) => ({ ...user, config: configFor(sub) })) });
+        return Response.json({ ...rest, users: users.map(({ sub, ...user }) => ({ ...user, limit: sub.limit || 10, config: configFor(sub) })) });
       }
       if (pathname === "/pool" && request.method === "POST") {
         await store.setPool(await request.json());

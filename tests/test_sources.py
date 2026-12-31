@@ -1,6 +1,7 @@
 import bot
+from job_config import merge_config
 from job_location import classify
-from job_sources import BOARD_URLS, COMPANY_BOARDS, is_contract, missing_skills, parse_board
+from job_sources import BOARD_URLS, COMPANY_BOARDS, is_contract, job_levels, missing_skills, parse_board
 
 GREENHOUSE = {"jobs": [{"id": 1, "title": "SEO Lead", "content": "&lt;p&gt;Use SEO&lt;/p&gt;", "absolute_url": "https://e.com/1",
                         "location": {"name": "Home based - Worldwide"}, "first_published": "2020-01-01T00:00:00Z"},
@@ -72,3 +73,14 @@ def test_bale_gets_plain_text_with_the_link(monkeypatch):
     bot.check_required_settings()
     assert bot.send_message("<b>A &amp; B</b>", {"inline_keyboard": [[{"text": "x", "url": "https://e.com"}]]})
     assert posts == [("https://tapi.bale.ai/botb/sendMessage", {"chat_id": "5", "text": "A & B\n\n🔗 https://e.com"})]
+
+
+def test_levels_filter_by_title():
+    assert job_levels("Sr. SEO Lead") == {"senior", "lead"} and job_levels("Lead Generation Specialist") == set()
+    config = bot.CONFIG
+    bot.configure(merge_config({"levels": ["junior", "senior"], "title_penalties": {}, "blacklist_keywords": []}))
+    jobs = [{"id": t, "title": t, "url": "u", "remote": True, "location": "Worldwide", "description": "technical seo, wordpress"}
+            for t in ("Junior SEO", "Senior SEO", "SEO Intern", "SEO Director", "SEO Specialist")]
+    qualified, stats = bot.select_jobs(jobs, {})
+    bot.configure(config)
+    assert {j["id"] for j, _, _ in qualified} == {"Junior SEO", "Senior SEO", "SEO Specialist"} and stats["other_level"] == 2

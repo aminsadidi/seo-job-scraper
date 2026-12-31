@@ -72,6 +72,20 @@ def missing_skills(job: dict, mine: list) -> list:
     return [s for n, s in sorted(found, key=lambda f: -f[0]) if n]
 
 
+_LEVELS = {level: re.compile(rf"\b(?:{words})\b", re.I) for level, words in {
+    "intern": r"intern(?:ship)?|trainee|apprentice(?:ship)?|working student|werkstudent",
+    "junior": r"junior|jr|entry[- ]level|graduate|associate",
+    "mid": r"mid|mid[- ]?level|middle|intermediate|medior",
+    "senior": r"senior|sr|staff|principal",
+    "lead": r"lead(?![- ]gen)|head|director|chief|vp|vice president",
+}.items()}
+
+
+def job_levels(title: str) -> set:
+    """سطح‌هایی که از عنوان معلومه؛ خالی یعنی نامشخص"""
+    return {level for level, pattern in _LEVELS.items() if pattern.search(title or "")}
+
+
 _CONTRACT = re.compile(r"\b(?:contract(?:or)?|freelanc\w*|part[ -_]?time|temporary|intern(?:ship)?)\b", re.I)
 
 

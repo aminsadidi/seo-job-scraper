@@ -4,6 +4,9 @@ name: Shared bot 🌍
 on:
   schedule:
     - cron: "50 3 * * *"
+  push:  # فقط نصب نسخه‌ی تازه، بدون ارسال
+    branches: [main]
+    paths: ["service/**", "docs/config-builder.js"]
   workflow_dispatch:
 
 permissions:
@@ -51,7 +54,7 @@ jobs:
           esac
 
       - name: Send today's jobs
-        if: env.ENABLED == 'true'
+        if: env.ENABLED == 'true' && github.event_name != 'push'
         env:
           CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.SERVICE_BOT_TOKEN || secrets.TELEGRAM_BOT_TOKEN }}

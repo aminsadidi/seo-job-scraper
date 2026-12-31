@@ -57,6 +57,8 @@ DEFAULTS = {
     "relocation": False,
     # فقط پروژه‌ای، قراردادی، پاره‌وقت و کارآموزی
     "contract_only": False,
+    # فقط این سطح‌ها؛ خالی یعنی همه. آگهی‌هایی که سطحشون معلوم نیست همیشه میان
+    "levels": [],
     "min_fit_score": 35,
     "max_jobs_per_run": 20,
     "max_job_age_days": 21,
@@ -82,6 +84,8 @@ DEFAULTS = {
     "arbeitnow_terms": ["seo", "search engine optimization", "content editor", "technical seo", "wordpress seo"],
     "findwork_terms": ["seo", "search engine", "content editor", "wordpress", "technical seo", "organic", "keyword"],
 }
+
+LEVELS = ("intern", "junior", "mid", "senior", "lead")
 
 _ITEM_TYPES = {"remotive_queries": dict, "jobicy_queries": dict}
 
@@ -112,6 +116,8 @@ def _check(key: str, value) -> None:
     elif key == "wwr_categories":
         ok = _is_strings(value) and set(value) <= set(WWR_CATEGORIES)
         expected = f"a list from: {', '.join(WWR_CATEGORIES)}"
+    elif key == "levels":
+        ok, expected = _is_strings(value) and set(value) <= set(LEVELS), f"a list from: {', '.join(LEVELS)}"
     elif key == "country":
         ok, expected = value == "" or value in COUNTRIES, 'empty or a known two-letter country code like "IR"'
     elif isinstance(default, bool):

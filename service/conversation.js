@@ -1,13 +1,14 @@
 /** گفتگوی ربات: هر آپدیت تلگرام رو به یک جواب تبدیل می‌کنه. */
 import builder from "../docs/config-builder.js";
 
-const { PRESETS, COUNTRIES, splitList, buildConfig } = builder;
+const { LEVELS, GROUPS, PRESETS, COUNTRIES, combine, splitList, buildConfig } = builder;
+const MAX_JOBS = 3;
 const LIMITS = { titles: 3, skills: 20, length: 40 };
 
 export const escapeHtml = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
 export function configFor(sub) {
-  return buildConfig({ name: sub.name, titles: sub.titles, skills: sub.skills, juniorOnly: sub.junior, wwr: sub.wwr,
+  return buildConfig({ name: sub.name, titles: sub.titles, skills: sub.skills, levels: levelsOf(sub), wwr: sub.wwr,
     country: sub.country || "", relocation: Boolean(sub.relocation), contractOnly: Boolean(sub.contract) });
 }
 
@@ -64,28 +65,76 @@ async function jobAction(action, key, extra, id, store) {
   return jobCard(key, item);
 }
 
-function menu() {
-  const buttons = Object.entries(PRESETS).filter(([key]) => key !== "custom")
-    .map(([key, p]) => ({ text: p.label, callback_data: `job:${key}` }));
-  const rows = [];
-  while (buttons.length) rows.push(buttons.splice(0, 2));
+const chunk = (items, size) => Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
+const isJob = key => Object.hasOwn(PRESETS, key) && key !== "custom";
+
+/** شغل‌های انتخاب‌شده داخل خود دکمه‌ها می‌مونن: "کار:دسته:شغل,شغل" (حداکثر ۶۴ بایت) */
+function menu(picked = []) {
+  const buttons = Object.entries(GROUPS).map(([key, g]) => ({ text: g.label, callback_data: `cat:${key}:${picked}` }));
+  const rows = chunk(buttons, 2);
+  if (picked.length) rows.push([{ text: "✅ ادامه", callback_data: `done::${picked}` }]);
   return {
-    text: "سلام! دنبال چه شغل ریموتی هستی؟\n\nیکی رو انتخاب کن، یا عنوان شغلت رو به انگلیسی بفرست؛ مثلاً <code>Accountant</code>",
+    text: `${picked.length ? `انتخاب‌هات: <b>${picked.map(k => PRESETS[k].label).join("، ")}</b>\n\nدسته‌ی دیگه‌ای هم می‌خوای؟ یا «ادامه» رو بزن.`
+      : "سلام! دنبال چه شغل ریموتی هستی؟\n\nیک دسته رو انتخاب کن (تا ۳ شغل با هم)."}\n\nشغلت نیست؟ عنوانش رو به انگلیسی بفرست؛ مثلاً <code>Nurse, Pharmacist</code>`,
     reply_markup: { inline_keyboard: rows },
   };
 }
 
-const COUNTRY_BUTTONS = ["IR", "TR", "AE", "DE", "CA", "GB", "AF", "IQ"];
-
-function askCountry() {
-  const buttons = COUNTRY_BUTTONS.map(code => ({ text: COUNTRIES[code], callback_data: `in:${code}` }));
-  buttons.push({ text: "کشور دیگه", callback_data: "in:" });
-  const rows = [];
-  while (buttons.length) rows.push(buttons.splice(0, 3));
+function category(group, picked) {
+  const buttons = Object.keys(GROUPS[group].jobs).map(key => {
+    const on = picked.includes(key);
+    const next = on ? picked.filter(k => k !== key) : [...picked, key].slice(-MAX_JOBS);
+    return { text: `${on ? "✅ " : ""}${PRESETS[key].label}`, callback_data: `cat:${group}:${next}` };
+  });
   return {
-    text: "کجا زندگی می‌کنی؟\n\nآگهی‌هایی که از کشورت نیرو نمی‌گیرن رو حذف می‌کنم.",
-    reply_markup: { inline_keyboard: rows },
+    text: `${GROUPS[group].label}\n\nتا ${MAX_JOBS} شغل رو می‌تونی با هم انتخاب کنی.${picked.length ? `\n\nانتخاب‌هات: <b>${picked.map(k => PRESETS[k].label).join("، ")}</b>` : ""}`,
+    reply_markup: { inline_keyboard: [...chunk(buttons, 2),
+      [{ text: "🔙 دسته‌ها", callback_data: `cat::${picked}` }, ...(picked.length ? [{ text: "✅ ادامه", callback_data: `done::${picked}` }] : [])]] },
   };
+}
+
+const FIRST_COUNTRIES = 11;
+
+function askCountry(all = false) {
+  const buttons = Object.entries(COUNTRIES).slice(0, all ? undefined : FIRST_COUNTRIES).map(([code, text]) => ({ text, callback_data: `in:${code}` }));
+  if (!all) buttons.push({ text: "🌐 بیشتر", callback_data: "country:all" });
+  return {
+    text: "کجا زندگی می‌کنی؟ (اختیاری)\n\nاگه بگی، آگهی‌هایی که از کشورت نیرو نمی‌گیرن رو حذف می‌کنم. اگه نه، آگهی‌های جهانی و منطقه‌ای رو می‌فرستم.",
+    reply_markup: { inline_keyboard: [...chunk(buttons, 3), [{ text: all ? "🤐 نمی‌گم / کشورم اینجا نیست" : "🤐 نمی‌گم", callback_data: "in:" }]] },
+  };
+}
+
+/** مهارت‌های پیشنهادی شغل + هر چی خود کاربر نوشته */
+function skillChoices(sub) {
+  const suggested = (sub.jobs || []).filter(isJob);
+  return [...new Set([...(suggested.length ? combine(suggested).skills : []), ...sub.skills])].slice(0, 30);
+}
+
+function skillsMenu(sub) {
+  const buttons = skillChoices(sub).map((skill, i) => ({ text: `${sub.skills.includes(skill) ? "✅ " : "▫️ "}${skill}`, callback_data: `skill:${i}` }));
+  return {
+    text: "🧩 مهارت‌هایی که داری رو تیک بزن؛ آگهی‌ها بر همین اساس امتیاز می‌گیرن.\n\nبرای مهارت‌های دیگه، همه رو یک‌جا بفرست:\n<code>/skills excel, payroll</code>",
+    reply_markup: { inline_keyboard: [...chunk(buttons, 2), [{ text: "🔙 تنظیمات", callback_data: "settings" }]] },
+  };
+}
+
+const COUNTS = ["3", "5", "10"];
+const levelsOf = sub => (sub.levels || []).filter(l => Object.hasOwn(LEVELS, l));
+
+function levelMenu(sub) {
+  const mine = levelsOf(sub);
+  const buttons = Object.entries(LEVELS).map(([key, label]) => ({ text: `${mine.includes(key) ? "✅ " : "▫️ "}${label}`, callback_data: `level:${key}` }));
+  return {
+    text: "🎚 هر چند سطحی که می‌خوای رو تیک بزن.\n\nآگهی‌هایی که سطحشون رو ننوشتن همیشه میان.",
+    reply_markup: { inline_keyboard: [...chunk(buttons, 2), [{ text: `${mine.length ? "▫️" : "✅"} همه‌ی سطح‌ها`, callback_data: "level:any" }],
+      [{ text: "🔙 تنظیمات", callback_data: "settings" }]] },
+  };
+}
+
+function options(text, action, current, entries) {
+  return { text, reply_markup: { inline_keyboard: [
+    ...entries.map(([value, label]) => [{ text: `${value === current ? "✅ " : ""}${label}`, callback_data: `${action}:${value}` }]),
+    [{ text: "🔙 تنظیمات", callback_data: "settings" }]] } };
 }
 
 function parseTerms(text, max) {
@@ -99,26 +148,25 @@ function summary(sub, jobs = [], username = "") {
   const lines = [
     "✅ ثبت شد. هر روز صبح آگهی‌های تازه رو همین‌جا می‌فرستم.",
     "",
-    `💼 شغل: <b>${escapeHtml(sub.titles.slice(0, LIMITS.titles).join(", "))}</b>`,
+    `💼 شغل: <b>${escapeHtml((sub.jobs?.length ? sub.jobs.filter(isJob).map(k => PRESETS[k].label) : sub.titles.slice(0, LIMITS.titles)).join("، "))}</b>`,
   ];
   if (sub.skills.length) lines.push(`🧩 مهارت‌ها: ${escapeHtml(sub.skills.join(", "))}`);
-  lines.push(`🌍 کشور: ${COUNTRIES[sub.country] || "فقط آگهی‌های بدون محدودیت کشور"}`);
+  lines.push(`🌍 کشور: ${COUNTRIES[sub.country] || "نگفتی؛ آگهی‌های جهانی و منطقه‌ای میان"}`);
   if (sub.contract) lines.push("🤝 فقط پروژه‌ای، پاره‌وقت و کارآموزی");
   if (sub.relocation) lines.push("🛂 شغل‌های حضوری با ویزا هم میان");
-  lines.push(`🎚 سطح: ${sub.junior ? "اولویت با تازه‌کار و میان‌رده" : "همه‌ی سطح‌ها"}`);
+  lines.push(`🎚 سطح: ${levelsOf(sub).map(l => LEVELS[l]).join("، ") || "همه"} | 🔢 تا ${sub.limit || 10} آگهی در روز`);
   if (jobs.length) {
     lines.push("", "<b>چند آگهی که از همه‌جای دنیا نیرو می‌گیرن:</b>");
     for (const j of jobs) lines.push(`• <a href="${escapeHtml(j.url)}">${escapeHtml(j.title)}</a>${j.company ? ` — ${escapeHtml(j.company)}` : ""}`);
   }
-  lines.push("", "برای نتیجه‌ی دقیق‌تر مهارت‌هات رو بفرست، مثلاً:\n<code>/skills excel, payroll</code>");
+  lines.push("", "👇 برای نتیجه‌ی دقیق‌تر، مهارت‌ها و بقیه‌ی گزینه‌ها رو تنظیم کن.");
   return {
     text: lines.join("\n"),
     reply_markup: { inline_keyboard: [
-      [{ text: "تغییر شغل", callback_data: "menu" },
-       { text: sub.junior ? "نمایش همه‌ی سطح‌ها" : "اولویت با تازه‌کار", callback_data: sub.junior ? "level:any" : "level:junior" }],
-      [{ text: "تغییر کشور", callback_data: "country" },
-       { text: sub.relocation ? "حذف شغل‌های با ویزا" : "شغل‌های با ویزا هم بیاد", callback_data: sub.relocation ? "visa:no" : "visa:yes" }],
-      [{ text: sub.contract ? "همه‌ی نوع همکاری‌ها" : "فقط پروژه‌ای و پاره‌وقت", callback_data: sub.contract ? "contract:no" : "contract:yes" }],
+      [{ text: "💼 شغل‌ها", callback_data: `cat::${(sub.jobs || []).filter(isJob)}` }, { text: "🧩 مهارت‌ها", callback_data: "skills" }],
+      [{ text: "🌍 کشور", callback_data: "country" }, { text: "🎚 سطح", callback_data: "level" }, { text: "🔢 تعداد", callback_data: "count" }],
+      [{ text: `${sub.contract ? "✅" : "▫️"} فقط پروژه‌ای و پاره‌وقت`, callback_data: sub.contract ? "contract:no" : "contract:yes" }],
+      [{ text: `${sub.relocation ? "✅" : "▫️"} شغل‌های حضوری با ویزا هم بیاد`, callback_data: sub.relocation ? "visa:no" : "visa:yes" }],
       ...(username ? [[{ text: "📤 برای دوستت بفرست", url: `https://t.me/share/url?url=${encodeURIComponent(`https://t.me/${username}`)}` }]] : []),
       [{ text: "لغو اشتراک", callback_data: "stop" }],
     ] },
@@ -147,8 +195,8 @@ export async function handleUpdate(update, store, sample = async () => []) {
     ...body,
   });
   const subscribe = async sub => {
-    const old = await store.get(id);
-    if (old) Object.assign(sub, { country: old.country, relocation: old.relocation, contract: old.contract });
+    // کشور، سطح و بقیه‌ی تنظیمات با عوض کردن شغل نمی‌پرن
+    sub = { ...(await store.get(id)), ...sub };
     if (!(await store.save(id, sub))) return reply({ text: "ظرفیت ربات فعلاً پره. چند روز دیگه دوباره امتحان کن." });
     return sub.country === undefined ? reply(askCountry()) : finish(sub);
   };
@@ -171,21 +219,39 @@ export async function handleUpdate(update, store, sample = async () => []) {
     }
     const card = await jobAction(action, value, extra, id, store);
     if (card) return reply(card);
-    if (action === "job" && Object.hasOwn(PRESETS, value) && value !== "custom") {
-      const { name, titles, skills, wwr } = PRESETS[value];
-      return subscribe({ name, titles, skills, wwr, junior: true });
-    }
+    const picked = [...new Set((extra || "").split(",").filter(isJob))].slice(0, MAX_JOBS);
+    if (action === "cat") return reply(Object.hasOwn(GROUPS, value) ? category(value, picked) : menu(picked));
+    const jobs = action === "job" && isJob(value) ? [value] : action === "done" ? picked : [];
+    if (jobs.length) return subscribe({ jobs, ...combine(jobs) });
     if (action === "stop") return cancel();
-    if (["level", "visa", "contract", "in", "country"].includes(action)) {
+    if (["level", "count", "visa", "contract", "in", "country", "skills", "skill", "settings"].includes(action)) {
       const sub = await store.get(id);
       if (!sub) return reply(menu());
-      if (action === "country") return reply(askCountry());
+      if (action === "country") return reply(askCountry(value === "all"));
+      if (action === "settings") return reply(summary(sub, [], username));
+      if (action === "skills") return reply(skillsMenu(sub));
+      if (action === "skill") {
+        const skill = skillChoices(sub)[Number(value)];
+        if (skill) {
+          sub.skills = sub.skills.includes(skill) ? sub.skills.filter(s => s !== skill) : [...sub.skills, skill];
+          await store.save(id, sub);
+        }
+        return reply(skillsMenu(sub));
+      }
+      if (action === "level") {
+        const mine = levelsOf(sub);
+        if (value === "any") sub.levels = [];
+        else if (Object.hasOwn(LEVELS, value ?? "")) sub.levels = mine.includes(value) ? mine.filter(l => l !== value) : [...mine, value];
+        if (value) await store.save(id, sub);
+        return reply(levelMenu(sub));
+      }
+      if (action === "count" && !COUNTS.includes(value)) return reply(options("روزی حداکثر چند آگهی بفرستم؟", "count", String(sub.limit || 10), COUNTS.map(n => [n, `${n} آگهی`])));
       if (action === "in") {
         sub.country = Object.hasOwn(COUNTRIES, value) ? value : "";
         await store.save(id, sub);
         return finish(sub);
       }
-      if (action === "level") sub.junior = value !== "any";
+      if (action === "count") sub.limit = Number(value);
       else if (action === "contract") sub.contract = value === "yes";
       else sub.relocation = value === "yes";
       await store.save(id, sub);
@@ -208,14 +274,18 @@ export async function handleUpdate(update, store, sample = async () => []) {
     const sub = await store.get(id);
     if (!sub) return reply(menu());
     const skills = parseTerms(text.replace(/^\S+/, ""), LIMITS.skills);
-    if (!skills) return reply({ text: `مهارت‌هات رو به انگلیسی و با کاما بنویس (حداکثر ${LIMITS.skills} تا)، مثلاً:\n<code>/skills excel, payroll</code>` });
+    if (!skills) return reply(!text.includes(" ") ? skillsMenu(sub) : { text: `مهارت‌هات رو به انگلیسی و با کاما بنویس (حداکثر ${LIMITS.skills} تا)، مثلاً:\n<code>/skills excel, payroll</code>` });
     sub.skills = skills;
     await store.save(id, sub);
     return reply(summary(sub));
+  }
+  if (command === "settings") {
+    const sub = await store.get(id);
+    return reply(sub ? summary(sub) : menu());
   }
   if (command || !text) return reply(menu());
 
   const titles = parseTerms(text, LIMITS.titles);
   if (!titles) return reply({ text: `عنوان شغل رو به انگلیسی و کوتاه بنویس (حداکثر ${LIMITS.titles} تا، با کاما)، مثلاً:\n<code>Accountant, Bookkeeper</code>` });
-  return subscribe({ name: "", titles, skills: [], junior: true });
+  return subscribe({ jobs: [], name: "", titles, skills: [], wwr: undefined });
 }
