@@ -102,6 +102,8 @@ def classify(job: dict, country: str) -> tuple:
     """(وضعیت، شرکت آمریکایی برای کاربر کشور تحریمی؟)"""
     location = job.get("location") or ""
     description = html.unescape(job.get("description") or "")
+    if not re.search(r"remote", location, re.I) and re.search(r"\b(hybrid|on-?site|in-?office)\b", location, re.I):
+        return "closed", False
     worldwide, named, regional, unclear = parse_location(location)
 
     if country in SANCTIONED and _SANCTIONS_TEXT.search(description):
@@ -113,7 +115,7 @@ def classify(job: dict, country: str) -> tuple:
         everywhere, countries, area, other = parse_location(part)
         if (countries or area) and not everywhere and not other and country not in countries | area:
             return "closed", False
-    risky = country in SANCTIONED and bool(_US_COMPANY.search(description))
+    risky = country in SANCTIONED and bool(job.get("us_company") or _US_COMPANY.search(description))
     if worldwide or country in named:
         return "open", risky
     if country in regional:

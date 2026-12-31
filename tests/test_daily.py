@@ -21,20 +21,24 @@ class Response:
         return self.data
 
 
+keyboards = []
+
+
 @pytest.fixture
 def run(monkeypatch):
-    def go(users, jobs, statuses=None):
+    def go(users, jobs, statuses=None, companies=None, channel_sent=()):
         messages, reports = {}, []
 
         def telegram(method, payload):
             if method == "sendMessage":
-                messages[payload["chat_id"]] = payload["text"]
+                messages[payload["chat_id"]] = messages.get(payload["chat_id"], "") + payload["text"]
+                keyboards.append(payload.get("reply_markup"))
                 return Response((statuses or {}).get(payload["chat_id"], 200))
-            return Response()
+            return Response(data={"result": {"username": "job_bot"}})
 
         def service(method, path, **kwargs):
             if path == "/subscribers":
-                return Response(data=users)
+                return Response(data={"users": users, "companies": companies or {}, "channelSent": list(channel_sent)})
             reports.append(kwargs["json"])
 
         monkeypatch.setattr(daily, "TOKEN", "t")
@@ -46,6 +50,8 @@ def run(monkeypatch):
         monkeypatch.setattr(bot, "fetch_weworkremotely", lambda: [])
         monkeypatch.setattr(daily.logging, "disable", lambda level: None)
         monkeypatch.setattr(bot, "time", bot.time)
+        monkeypatch.setattr(bot, "skill_report", lambda qualified: "")
+        keyboards.clear()
         daily.main()
         return messages, reports
     yield go
@@ -64,7 +70,10 @@ def test_new_jobs_are_sent_once_and_reported(run):
     messages, reports = run([user("1"), user("2", sent=["j1"])], [JOB])
     assert list(messages) == ["1"]
     assert "Junior &lt;SEO&gt;" in messages["1"] and "A&amp;B" in messages["1"]
-    assert reports == [{"chat": "1", "sent": ["j1"]}]
+    key = daily.key_of(JOB)
+    assert reports == [{"chat": "1", "sent": ["j1"],
+                        "items": [{"key": key, "title": "Junior <SEO>", "company": "A&B", "url": JOB["url"]}]}]
+    assert keyboards[0]["inline_keyboard"][0] == [{"text": "1", "callback_data": f"open:{key}"}]
 
 
 def test_blocked_user_is_removed(run):
@@ -90,3 +99,31 @@ def test_same_search_is_fetched_once(monkeypatch):
     get("https://jobicy.com/x", params={"tag": "a"})
     get("https://jobicy.com/x", params={"tag": "b"})
     assert len(calls) == 2
+
+
+def test_votes_change_the_order():
+    jobs = [({"title": "SEO Writer"}, 60, []), ({"title": "SEO Analyst"}, 60, [])]
+    person = {"config": {"job_titles": ["SEO"]}, "votes": [{"title": "SEO Analyst", "vote": 1}, {"title": "SEO Writer", "vote": -1}]}
+    assert [(j["title"], s) for j, s, _ in daily.personalize(jobs, person)] == [("SEO Analyst", 65), ("SEO Writer", 55)]
+
+
+def test_company_warning_needs_enough_reports_from_the_same_country(run):
+    def text(companies):
+        return run([user("1", country="IR")], [{**JOB, "location": "Worldwide"}], companies=companies)[0]["1"]
+    assert "3 کاربر گفتن" in text({"a&b|IR": {"closed": 3, "replied": 0}})
+    assert "کاربر گفتن" not in text({"a&b|IR": {"closed": 2, "replied": 0}, "a&b|TR": {"closed": 9, "replied": 0}})
+
+
+def test_follow_up_is_sent_once(run):
+    person = {**user("1", sent=["j1"]), "due": [{"key": "k", "title": "<T>", "company": "C"}]}
+    messages, reports = run([person], [JOB])
+    assert "&lt;T&gt;" in messages["1"] and reports == [{"chat": "1", "followed": ["k"]}]
+
+
+def test_channel_gets_open_jobs_from_different_companies(run, monkeypatch):
+    monkeypatch.setattr(daily, "CHANNEL_ID", "@c")
+    jobs = [{**JOB, "id": i, "company": c, "location": place, "posted_at": ""} for i, c, place in
+            [("a", "A", "Worldwide"), ("b", "A", "Worldwide"), ("c", "C", "USA Only"), ("d", "D", "Worldwide"), ("e", "E", "Worldwide")]]
+    messages, reports = run([user("1", sent=["a", "b", "c", "d", "e"])], jobs, channel_sent=["e"])
+    assert "t.me" not in messages["@c"] and "@job_bot" in messages["@c"]
+    assert reports == [{"chat": "channel", "sent": ["a", "d"]}]

@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { configFor, handleUpdate } from "./conversation.js";
+import { companyReports, configFor, handleUpdate } from "./conversation.js";
 
 function memoryStore() {
-  const subs = new Map(), sent = [];
-  return { subs, sent, get: async c => subs.get(c) ?? null, save: async (c, s) => (subs.set(c, s), true),
+  const subs = new Map(), sent = [], items = new Map();
+  return { subs, sent, items, getItem: async (c, k) => items.get(k) ?? null,
+           updateItem: async (c, k, patch) => { items.set(k, { ...items.get(k), ...patch }); },
+           applications: async () => [...items.values()].filter(i => i.appliedAt), get: async c => subs.get(c) ?? null, save: async (c, s) => (subs.set(c, s), true),
            remove: async c => { subs.delete(c); }, markSent: async (c, ids) => { sent.push(...ids); } };
 }
 const chat = { id: 7, type: "private" };
@@ -49,4 +51,31 @@ test("bad input never subscribes", async () => {
     assert.ok((await handleUpdate(u, store)).text);
   assert.equal(store.subs.size, 0);
   assert.equal(await handleUpdate({ message: { chat: { id: -1, type: "group" }, text: "SEO" } }, store), null);
+});
+
+test("vote, reason, apply and answer", async () => {
+  const store = memoryStore();
+  store.items.set("k1", { title: "<SEO>", company: "Acme", url: "https://e.com" });
+  const card = await handleUpdate(press("open:k1"), store);
+  assert.equal(card.method, "sendMessage");
+  assert.equal(card.message_id, undefined);
+  assert.match(card.text, /&lt;SEO&gt;/);
+  await handleUpdate(press("up:k1"), store);
+  assert.equal(store.items.get("k1").vote, 1);
+  assert.equal((await handleUpdate(press("down:k1"), store)).reply_markup.inline_keyboard.length, 3);
+  await handleUpdate(press("why:k1:geo"), store);
+  assert.deepEqual([store.items.get("k1").vote, store.items.get("k1").reason], [0, "geo"]);
+  await handleUpdate(press("applied:k1"), store);
+  assert.match((await handleUpdate(say("/applied"), store)).text, /منتظر جواب/);
+  assert.match((await handleUpdate(press("text:k1"), store)).text, /I applied for the &lt;SEO&gt; position at Acme/);
+  await handleUpdate(press("ans:k1:yes"), store);
+  assert.equal(store.items.get("k1").outcome, "yes");
+  assert.match((await handleUpdate(press("up:gone"), store)).text, /در دسترس نیست/);
+});
+
+test("company reports count people per country", () => {
+  const items = [{ chat: "1", company: "Acme", reason: "geo" }, { chat: "1", company: "acme ", reason: "geo" },
+                 { chat: "2", company: "Acme", outcome: "geo" }, { chat: "3", company: "Acme", outcome: "yes" }, { chat: "4", company: "Acme", reason: "geo" }];
+  assert.deepEqual(companyReports(items, { 1: "IR", 2: "IR", 3: "TR", 4: "" }),
+    { "acme|IR": { closed: 2, replied: 0 }, "acme|TR": { closed: 0, replied: 1 } });
 });

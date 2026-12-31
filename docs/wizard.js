@@ -112,7 +112,7 @@ function configText() {
   return JSON.stringify(buildConfig({
     name: PRESETS[preset].name, wwr: PRESETS[preset].wwr, titles: splitList($("titles").value),
     skills: splitList($("skills").value), juniorOnly: $("junior").checked,
-    country: $("country").value, relocation: $("relocation").checked,
+    country: $("country").value, relocation: $("relocation").checked, contractOnly: $("contract").checked,
   }), null, 2) + "\n";
 }
 
@@ -148,5 +148,5 @@ $("copy-config").addEventListener("click", () => copy(configText()));
 $("copy-token").addEventListener("click", () => copy(checkedToken));
 $("copy-chat").addEventListener("click", () => copy(chat));
 document.querySelectorAll("[data-copy]").forEach(b => b.addEventListener("click", () => copy(b.dataset.copy)));
-["user", "titles", "skills", "junior", "country", "relocation"].forEach(id => $(id).addEventListener("input", update));
+["user", "titles", "skills", "junior", "country", "relocation", "contract"].forEach(id => $(id).addEventListener("input", update));
 choose(preset);

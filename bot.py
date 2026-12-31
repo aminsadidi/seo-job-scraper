@@ -41,7 +41,7 @@ import time
 import traceback
 import urllib.parse
 import xml.etree.ElementTree as ET
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -51,6 +51,7 @@ from dotenv import load_dotenv
 
 from job_config import ConfigError, load_config
 from job_location import classify
+from job_sources import BOARD_URLS, COMPANY_BOARDS, is_contract, missing_skills, parse_board
 
 try:
     import gspread
@@ -87,6 +88,8 @@ except ConfigError as e:
 
 TELEGRAM_TOKEN   = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+BALE_TOKEN       = os.environ.get("BALE_BOT_TOKEN", "").strip()
+BALE_CHAT_ID     = os.environ.get("BALE_CHAT_ID", "").strip()
 
 RAPIDAPI_KEY       = os.environ.get("RAPIDAPI_KEY", "")
 GSHEET_CREDENTIALS = os.environ.get("GSHEET_CREDENTIALS", "")
@@ -260,6 +263,7 @@ def _normalize_wwr(item) -> dict:
         "source_emoji": "🏠",
         "posted_at":    parsedate_to_datetime(get("pubDate")).strftime("%Y-%m-%d") if get("pubDate") else "",
         "location":     get("region") or get("country") or "Remote",
+        "type":         get("type"),
     }
 
 def fetch_remoteok() -> list:
@@ -314,11 +318,47 @@ def fetch_himalayas() -> list:
                     "source_emoji": "🏔",
                     "posted_at":    datetime.fromtimestamp(j["pubDate"], timezone.utc).strftime("%Y-%m-%d") if j.get("pubDate") else "",
                     "location":     ", ".join(j.get("locationRestrictions") or []) or "Worldwide",
+                    "type":         str(j.get("employmentType") or ""),
                 })
         except Exception as e:
             log.error(f"Himalayas error: {e}")
         time.sleep(1)
     log.info(f"Himalayas -> {len(results)} jobs")
+    return results
+
+def fetch_company_boards() -> list:
+    """صفحه‌ی استخدام خود شرکت‌ها؛ فقط آگهی‌هایی که عنوانشون به شغل کاربر می‌خوره"""
+    results = []
+    for system, token, company, us_company in COMPANY_BOARDS:
+        try:
+            resp = requests.get(BOARD_URLS[system].format(token), timeout=30)
+            resp.raise_for_status()
+            for jid, title, text, url, location, posted, kind in parse_board(system, resp.json()):
+                if not any(p.search(title) for p in _TITLE_PATTERNS):
+                    continue
+                job = {
+                    "id":           f"{system}_{token}_{jid}",
+                    "title":        title,
+                    "company":      company,
+                    "description":  text,
+                    "salary":       "",
+                    "remote":       True,
+                    "url":          url,
+                    "source":       f"{company} (مستقیم)",
+                    "source_emoji": "🏢",
+                    "posted_at":    posted,
+                    "location":     location,
+                    "type":         kind,
+                    "us_company":   us_company,
+                }
+                # آگهی تا وقتی روی صفحه‌ی خود شرکته بازه، حتی اگه قدیمی باشه
+                if is_too_old(job):
+                    job["posted_at"] = ""
+                results.append(job)
+        except Exception as e:
+            log.error(f"{company} board error: {type(e).__name__}")
+        time.sleep(0.3)
+    log.info(f"Company boards -> {len(results)} jobs")
     return results
 
 def fetch_remotive() -> list:
@@ -340,6 +380,7 @@ def fetch_remotive() -> list:
                     "source_emoji": "🌐",
                     "posted_at":    (j.get("publication_date") or "")[:10],
                     "location":     j.get("candidate_required_location") or "Remote",
+                    "type":         j.get("job_type") or "",
                 })
         except Exception as e:
             log.error(f"Remotive error: {e}")
@@ -368,6 +409,7 @@ def fetch_jobicy() -> list:
                     "source_emoji": "🟢",
                     "posted_at":    (j.get("pubDate") or "")[:10],
                     "location":     j.get("jobGeo") or "Remote",
+                    "type":         ", ".join(j.get("jobType") or []),
                 })
         except Exception as e:
             log.error(f"Jobicy error: {e}")
@@ -654,10 +696,22 @@ def format_job(job: dict, score: int, skills: list) -> str:
     lines.append(f"📊 {_score_bar(score)} {score}/100")
     if skills:
         lines.append(f"✅ {', '.join(html.escape(s) for s in skills)}")
+    if job.get("missing_skills"):
+        lines.append(f"📚 توی آگهی هست ولی توی مهارت‌هات نیست: {', '.join(job['missing_skills'][:4])}")
     lines.append(f"{semoji} {source}")
     if posted:
         lines.append(f"📅 {posted}")
 
+    return "\n".join(lines)
+
+def skill_report(qualified: list) -> str:
+    """مهارت‌هایی که بیشتر از همه توی آگهی‌های مناسب کاربر اومدن و توی مهارت‌هاش نیستن"""
+    counts = Counter(s for job, _, _ in qualified for s in job.get("missing_skills") or [])
+    top = [(s, n) for s, n in counts.most_common(3) if n >= 2]
+    if len(qualified) < 5 or not top:
+        return ""
+    lines = [f"📚 <b>چی یاد بگیری بیشتر به دردت می‌خوره؟</b> (بین {len(qualified)} آگهی مناسب امروز)"]
+    lines += [f"• {html.escape(s)}: در {n} آگهی" for s, n in top]
     return "\n".join(lines)
 
 def build_prompt(job: dict) -> str:
@@ -678,6 +732,30 @@ def build_job_buttons(job: dict) -> dict:
         [{"text": "📝 Apply Now", "url": url}],
         [{"text": "🤖 ChatGPT Cover Letter", "url": build_chatgpt_url(job)}]
     ]}
+
+def send_bale(text: str, reply_markup: dict = None) -> bool:
+    """پیام‌رسان بله؛ متن ساده + لینک‌ها"""
+    text = html.unescape(re.sub(r"</?\w+[^>]*>", "", text))
+    if reply_markup:
+        text += "\n\n🔗 " + reply_markup["inline_keyboard"][0][0]["url"]
+    try:
+        resp = requests.post(f"https://tapi.bale.ai/bot{BALE_TOKEN}/sendMessage",
+                             json={"chat_id": BALE_CHAT_ID, "text": text}, timeout=15)
+        if not resp.ok:
+            log.error(f"Bale {resp.status_code}: {resp.text[:200]}")
+        return resp.ok
+    except requests.exceptions.RequestException as e:
+        log.error(f"Bale error: {type(e).__name__}")
+        return False
+
+def send_message(text: str, reply_markup: dict = None) -> bool:
+    """به هر پیام‌رسانی که تنظیم شده؛ رسیدن به یکی کافیه"""
+    results = []
+    if TELEGRAM_TOKEN and TELEGRAM_CHAT_ID:
+        results.append(send_telegram(text, reply_markup=reply_markup))
+    if BALE_TOKEN and BALE_CHAT_ID:
+        results.append(send_bale(text, reply_markup))
+    return any(results)
 
 def send_telegram(text: str, reply_markup: dict = None, _retries: int = 3) -> bool:
     api_url = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
@@ -770,6 +848,8 @@ def batch_append_to_sheet(client, rows: list) -> None:
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 def check_required_settings() -> None:
+    if BALE_TOKEN and BALE_CHAT_ID and not TELEGRAM_TOKEN:
+        return  # فقط بله
     for name, value in (("TELEGRAM_BOT_TOKEN", TELEGRAM_TOKEN), ("TELEGRAM_CHAT_ID", TELEGRAM_CHAT_ID)):
         if not value:
             stop(f"{name} تنظیم نشده. در Settings → Secrets and variables → Actions یک Secret با همین اسم بساز.")
@@ -800,7 +880,7 @@ def print_preview(qualified: list, stats: dict) -> None:
         print(f"{i:>3}. [{score:>3}] {job.get('title')} — {job.get('company') or 'Unknown'} ({job.get('source')}) "
               f"<{job.get('eligibility')}: {(job.get('location') or '')[:40]}>{' US company' if job.get('us_company') else ''}")
         if skills:
-            print(f"           {', '.join(skills)}")
+            print(f"           {', '.join(skills)} | missing: {', '.join(job.get('missing_skills') or [])[:80]}")
         print(f"           {job.get('url')}")
 
 def collect_jobs() -> tuple:
@@ -813,6 +893,7 @@ def collect_jobs() -> tuple:
         (fetch_weworkremotely, "We Work Remotely"),
         (fetch_himalayas, "Himalayas"),
         (fetch_remoteok, "Remote OK"),
+        (fetch_company_boards, "Companies"),
         (fetch_remotive, "Remotive"),
         (fetch_jobicy, "Jobicy"),
         (fetch_arbeitnow, "Arbeitnow"),
@@ -850,7 +931,7 @@ def select_jobs(raw_jobs: list, seen_jobs: dict) -> tuple:
     # ── فیلتر + امتیازدهی ────────────────────────────────────────────────────
     seen_ids = set()
     title_keys = set()
-    stats = {"closed": 0, "blacklisted": 0, "seen": 0, "old": 0, "low_score": 0}
+    stats = {"closed": 0, "not_contract": 0, "blacklisted": 0, "seen": 0, "old": 0, "low_score": 0}
     qualified = []
 
     for job in raw_jobs:
@@ -883,6 +964,11 @@ def select_jobs(raw_jobs: list, seen_jobs: dict) -> tuple:
                 seen_jobs[jid] = True
                 continue
 
+            if CONFIG["contract_only"] and not is_contract(job):
+                stats["not_contract"] += 1
+                seen_jobs[jid] = True
+                continue
+
             if job.get("relocation"):
                 job = {**job, "eligibility": "relocation"}
             else:
@@ -899,6 +985,7 @@ def select_jobs(raw_jobs: list, seen_jobs: dict) -> tuple:
                 seen_jobs[jid] = True
                 continue
 
+            job = {**job, "missing_skills": missing_skills(job, MY_SKILLS)}
             qualified.append((job, score, skills))
         except Exception as e:
             log.error(f"Processing error: {e}")
@@ -914,7 +1001,8 @@ def select_jobs(raw_jobs: list, seen_jobs: dict) -> tuple:
 def main(dry_run: bool = False) -> None:
     if not dry_run:
         check_required_settings()
-        check_telegram()
+        if TELEGRAM_TOKEN:
+            check_telegram()
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     log.info(f"=== SEO Job Scraper v5.0 started at {now} ===")
 
@@ -934,7 +1022,7 @@ def main(dry_run: bool = False) -> None:
     sources_line = " | ".join(f"{k}: {v}" for k, v in active_sources.items())
 
     if not qualified:
-        send_telegram(
+        send_message(
             f"🔍 <b>Daily Report</b>\n📅 {now}\n\n"
             f"No qualified jobs found.\n\n"
             f"📌 {sources_line or 'No sources'}\n"
@@ -947,7 +1035,7 @@ def main(dry_run: bool = False) -> None:
         save_seen_jobs(seen_jobs)
         return
 
-    send_telegram(
+    send_message(
         f"🤖 <b>New {html.escape(CONFIG['name'])} Jobs</b>\n"
         f"📅 {now}\n\n"
         f"✅ <b>{len(qualified)}</b> jobs (sorted by fit)\n"
@@ -969,7 +1057,7 @@ def main(dry_run: bool = False) -> None:
             buttons = build_job_buttons(job)
             msg = format_job(job, score, skills)
 
-            if send_telegram(msg, reply_markup=buttons if buttons else None):
+            if send_message(msg, reply_markup=buttons if buttons else None):
                 sent += 1
                 # فقط بعد از ارسال موفق؛ بقیه در اجرای بعدی دوباره بررسی میشن
                 seen_jobs[job.get("id") or job.get("url")] = True
@@ -985,6 +1073,10 @@ def main(dry_run: bool = False) -> None:
             time.sleep(1.5)
         except Exception as e:
             log.error(f"Send error: {e}")
+
+    # جمعه‌ها
+    if datetime.now(timezone.utc).weekday() == 4 and skill_report(qualified):
+        send_message(skill_report(qualified))
 
     batch_append_to_sheet(sheets, sheet_rows)
     save_seen_jobs(seen_jobs)

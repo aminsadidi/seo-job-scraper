@@ -28,7 +28,7 @@ def run_bot(monkeypatch):
             return True
 
         for name in ("fetch_jobicy", "fetch_arbeitnow", "fetch_adzuna",
-                     "fetch_findwork", "fetch_cloudflare_worker"):
+                     "fetch_findwork", "fetch_cloudflare_worker", "fetch_company_boards"):
             monkeypatch.setattr(bot, name, lambda: [])
         monkeypatch.setattr(bot, "fetch_remotive", lambda: jobs)
         monkeypatch.setattr(bot, "send_telegram", fake_send)
@@ -133,7 +133,7 @@ def test_senior_titles_rank_below_the_same_junior_job():
 
 def test_dry_run_prints_jobs_and_changes_nothing(monkeypatch, capsys):
     monkeypatch.setattr(bot, "TELEGRAM_TOKEN", "")
-    for name in ("fetch_jobicy", "fetch_arbeitnow", "fetch_adzuna", "fetch_findwork", "fetch_cloudflare_worker"):
+    for name in ("fetch_jobicy", "fetch_arbeitnow", "fetch_adzuna", "fetch_findwork", "fetch_cloudflare_worker", "fetch_company_boards"):
         monkeypatch.setattr(bot, name, lambda: [])
     monkeypatch.setattr(bot, "fetch_remotive", lambda: [make_job(1)])
     bot.main(dry_run=True)  # the fixture fails any Telegram request

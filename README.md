@@ -60,6 +60,7 @@
 | Name | مقدار | کاربرد |
 |------|-------|--------|
 | `HIMALAYAS_API_KEY` | [کلید رایگان Himalayas](https://himalayas.app/signup/developer) (پیشنهادی) | آگهی‌های جهانی بیشتر |
+| `BALE_BOT_TOKEN` و `BALE_CHAT_ID` | توکن و شناسه‌ی چت در [بله](https://ble.ir/botfather) | ارسال به بله، همراه تلگرام یا به جای اون |
 | `RAPIDAPI_KEY` | کلید RapidAPI | برای JSearch |
 | `USER_SKILLS` | مهارت‌های تو | مثلاً: `python, wordpress, seo` |
 | `CL_PROMPT` | پرامپت Cover Letter | پیش‌فرض: prompt.txt |
@@ -243,6 +244,7 @@ Keep it under 250 words, be targeted to the job requirements, and end with a cal
 | `country` | کد دو حرفی کشوری که توش زندگی می‌کنی (Secret به اسم `USER_COUNTRY` بهش اولویت داره)؛ خالی یعنی آگهی‌های محدود به کشور خاص حذف میشن |
 | `relocation` | `true` یعنی شغل‌های حضوری با ویزا هم بیان (Arbeitnow، بیشتر آلمان) |
 | `wwr_categories` | دسته‌های We Work Remotely، مثلاً `["design", "product"]` |
+| `contract_only` | `true` یعنی فقط پروژه‌ای، قراردادی، پاره‌وقت و کارآموزی |
 | `min_fit_score` | حداقل امتیاز برای ارسال (پیش‌فرض ۳۵) |
 | `max_jobs_per_run` | حداکثر آگهی در هر اجرا (پیش‌فرض ۲۰) |
 | `max_job_age_days` | حداکثر سن آگهی به روز (پیش‌فرض ۲۱) |
@@ -282,6 +284,7 @@ python bot.py --dry-run
 | منبع | نیاز به کلید |
 |------|--------------|
 | We Work Remotely، Remote OK، Remotive، Jobicy، Arbeitnow، FindWork | ندارد |
+| صفحه‌ی استخدام خود شرکت‌ها، مثل Canonical و Supabase ([لیست](job_sources.py)) | ندارد |
 | Himalayas | بدون کلید سهمیه‌اش زود تموم میشه؛ `HIMALAYAS_API_KEY` رایگانه |
 | Adzuna (فقط وقتی `country` برابر `US` باشه) | `ADZUNA_APP_ID` و `ADZUNA_API_KEY` |
 | JSearch (گوگل، لینکدین، ایندید و...) | `RAPIDAPI_KEY` |
