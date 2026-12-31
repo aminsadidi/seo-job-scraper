@@ -22,100 +22,58 @@
 
 ## 🚀 راه‌اندازی در ۵ دقیقه
 
-### 👉 [شروع راه‌اندازی](https://aminsadidi.github.io/seo-job-scraper/)
+فقط یک اکانت گیت‌هاب و تلگرام لازم داری.
 
-این صفحه قدم‌به‌قدم همراهته: توکن رو بررسی می‌کنه، چتت رو خودش پیدا می‌کنه، تنظیمات شغلت رو می‌سازه و هر بار دقیقاً صفحه‌ی لازم گیت‌هاب رو باز می‌کنه. فقط یک اکانت گیت‌هاب و تلگرام لازم داری.
+**۱. Fork کن.** بالای همین صفحه **Fork** و بعد **Create fork** رو بزن. بقیه‌ی کارها رو توی **فورک خودت** انجام بده؛ لینک‌های زیر اونجا مستقیم صفحه‌ی درست رو باز می‌کنن.
 
-اگه اجرا توی تب **Actions** قرمز شد، روش کلیک کن؛ دلیلش به فارسی نوشته شده.
+**۲. ربات تلگرام بساز.** به [BotFather](https://t.me/BotFather) پیام `/newbot` بده، یک اسم انتخاب کن و توکن رو کپی کن. بعد **ربات خودت رو باز کن و Start رو بزن**، وگرنه نمی‌تونه بهت پیام بده.
 
-> 🌍 می‌خوای بقیه بدون هیچ نصبی از رباتت استفاده کنن؟ [راهنمای ربات عمومی](service/README.md)
+**۳. سه تا Secret بساز.** [صفحه‌ی ساخت Secret](../../settings/secrets/actions/new) رو برای هر ردیف یک بار باز کن:
+
+| Name | Secret |
+|------|--------|
+| `TELEGRAM_BOT_TOKEN` | توکنی که BotFather داد |
+| `TELEGRAM_CHAT_ID` | عددی که [userinfobot](https://t.me/userinfobot) بهت میده |
+| `USER_COUNTRY` | کد کشوری که توش زندگی می‌کنی، مثل `IR` یا `TR`؛ آگهی‌های بسته به روی کشورت حذف میشن |
+
+**۴. شغلت رو تنظیم کن** (برای SEO لازم نیست). محتوای [`frontend.json`](examples/frontend.json) یا [`data-ai.json`](examples/data-ai.json) رو کپی کن، توی [فایل جدید به اسم `config.json`](../../new/main?filename=config.json) بذار و **Commit** کن. [توضیح همه‌ی گزینه‌ها](#-سفارشی‌سازی-برای-فیلدهای-شغلی-دیگه)
+
+**۵. روشنش کن.** [صفحه‌ی اجرای ربات](../../actions/workflows/run.yml) رو باز کن. اگه دکمه‌ی **I understand my workflows** یا **Enable workflow** رو دیدی بزن، بعد **Run workflow**.
+
+✅ تا دو دقیقه بعد پیام ربات میاد و از فردا هر روز صبح خودش اجرا میشه.
+❌ اگه اجرا قرمز شد، روش کلیک کن؛ دلیلش به فارسی نوشته شده.
 
 <details>
-<summary><b>راه‌اندازی دستی (بدون صفحه‌ی بالا)</b></summary>
+<summary><b>می‌خوام آگهی‌ها به کانالم برن</b></summary>
 
-### 📌 قدم ۱: Fork کردن پروژه
-
-1. روی دکمه **Fork** بالا سمت راست کلیک کن
-2. دکمه سبز **Create Fork** رو بزن
-3. حالا یک کپی از پروژه توی اکانت GitHub خودت داری
-
----
-
-### 📌 قدم ۲: ساخت ربات تلگرام
-
-**۲.۱ ساخت ربات:**
-
-1. تو تلگرام، `BotFather@` رو سرچ کن و باهاش پیام بده
-2. بنویس: `/newbot`
-3. یک اسم برای رباتت انتخاب کن (مثلاً: `SEO Job Finder`)
-4. یک username برای رباتت انتخاب کن (باید با `bot` تموم بشه، مثلاً: `seo_job_finder_bot`)
-5. BotFather یک **Token** بهت میده شبیه این: `7812345678:AAFxxxxxxxxxxxxxxxxxxxxxxxxxx`
-   - **این Token رو کپی کن!**
-
-**۲.۲ گرفتن Chat ID:**
-
-1. تو تلگرام، `userinfobot@` رو سرچ کن و باهاش پیام بده
-2. بهت یک عدد میده (مثلاً: `123456789`)
-   - **این Chat ID رو هم کپی کن!**
-
-**اگه می‌خوای آگهی‌ها بیاد توی یک کانال تلگرام:**
-
-1. برو به کانالت و روی اسم کانال کلیک کن
-2. بخش **Info** → **Management** → **Add Administrator**
-3. رباتت رو اضافه کن
-4. به رباتت دسترسی **Post Messages** بده
-5. از کانالت یک پیام بفرست به `@userinfobot` یا `@raw_userinfobot`
-6. Chat ID کانال رو بهت میده (شبیه: `-1001234567890`)
-
----
-
-### 📌 قدم ۳: وارد کردن تنظیمات در GitHub
-
-**۳.۱ رفتن به بخش Secrets:**
-
-1. توی صفحه ریپوی خودت، روی تب **Settings** کلیک کن
-2. از منوی سمت چپ: **Secrets and variables** → **Actions** → **New repository secret**
-
-**۳.۲ اضافه کردن هر Secret:**
-
-برای هر کدام از این موارد، دکمه **New repository secret** رو بزن و Name و Value رو وارد کن:
-
-| Name | Value | توضیح |
-|------|-------|-------|
-| `TELEGRAM_BOT_TOKEN` | Token ربات (از BotFather) | **اجباری** |
-| `TELEGRAM_CHAT_ID` | Chat ID عددی یا کانال | **اجباری** |
-| `HIMALAYAS_API_KEY` | [کلید رایگان Himalayas](https://himalayas.app/signup/developer) (پیشنهادی) | آگهی‌های جهانی بیشتر |
-| `RAPIDAPI_KEY` | کلید RapidAPI (اختیاری) | برای JSearch |
-| `CF_WORKER_URL` | آدرس Cloudflare Worker (اختیاری) | برای Remote OK + We Work Remotely |
-| `USER_SKILLS` | مهارت‌های تو (اختیاری) | مثلاً: `python, wordpress, seo` |
-| `CL_PROMPT` | پرامپت Cover Letter (اختیاری) | پیش‌فرض: prompt.txt |
-| `GSHEET_CREDENTIALS` | JSON سرویس اکانت گوگل (اختیاری) | برای ذخیره در شیت |
-| `GSHEET_ID` | ID شیت گوگل (اختیاری) | برای ذخیره در شیت |
-| `ADZUNA_APP_ID` | App ID آدزونا (اختیاری) | سایت کاریابی |
-| `ADZUNA_API_KEY` | API Key آدزونا (اختیاری) | سایت کاریابی |
-
----
-
-### 📌 قدم ۴: فعال کردن GitHub Actions
-
-1. برو به تب **Actions** (کنار Pull requests)
-2. روی پیام سبز **I understand my workflows...** کلیک کن
-3. از منوی سمت چپ، روی **Job Search Bot** کلیک کن
-4. سمت راست، دکمه **Run workflow** رو بزن
-5. دکمه سبز **Run workflow** رو دوباره بزن
-
-✅ **بعد ۱-۲ دقیقه اولین آگهی‌ها توی ربات تلگرامت میاد!**
-
-از فردا، ربات **هر روز صبح اتوماتیک** اجرا میشه.
+ربات رو با دسترسی **Post Messages** ادمین کانال کن. اگه کانالت عمومیه، مقدار `TELEGRAM_CHAT_ID` رو آدرسش بذار، مثل `@mychannel`. برای کانال خصوصی، یک پیام کانال رو برای [userinfobot](https://t.me/userinfobot) فوروارد کن تا شناسه‌اش رو بده (با `-100` شروع میشه).
 
 </details>
+
+<details>
+<summary><b>همه‌ی Secretهای اختیاری</b></summary>
+
+| Name | مقدار | کاربرد |
+|------|-------|--------|
+| `HIMALAYAS_API_KEY` | [کلید رایگان Himalayas](https://himalayas.app/signup/developer) (پیشنهادی) | آگهی‌های جهانی بیشتر |
+| `RAPIDAPI_KEY` | کلید RapidAPI | برای JSearch |
+| `USER_SKILLS` | مهارت‌های تو | مثلاً: `python, wordpress, seo` |
+| `CL_PROMPT` | پرامپت Cover Letter | پیش‌فرض: prompt.txt |
+| `GSHEET_CREDENTIALS` | JSON سرویس اکانت گوگل | برای ذخیره در شیت |
+| `GSHEET_ID` | ID شیت گوگل | برای ذخیره در شیت |
+| `ADZUNA_APP_ID` | App ID آدزونا | سایت کاریابی |
+| `ADZUNA_API_KEY` | API Key آدزونا | سایت کاریابی |
+
+</details>
+
+> 🌍 می‌خوای بقیه بدون هیچ نصبی از رباتت استفاده کنن؟ [راهنمای ربات عمومی](service/README.md)
 
 ## ➕ امکانات اختیاری
 
 <details>
-<summary><b>☁️ آگهی‌های Remote OK و We Work Remotely (Cloudflare Worker)</b></summary>
+<summary><b>☁️ Cloudflare Worker (معمولاً لازم نیست)</b></summary>
 
-اگه این مرحله رو انجام بدی، آگهی‌های **Remote OK** و **We Work Remotely** هم اضافه میشه.
+ربات **Remote OK** و **We Work Remotely** رو مستقیم می‌خونه. فقط اگه لاگ برای این دو سایت خطا نشون داد، این مرحله رو انجام بده.
 
 **۵.۱ ساخت اکانت Cloudflare:**
 
@@ -278,7 +236,7 @@ Keep it under 250 words, be targeted to the job requirements, and end with a cal
 | `boost_keywords` | کلمه و امتیازش، مثلاً `{"react": 20}` |
 | `title_penalties` | امتیاز منفی برای کلمات عنوان، مثلاً `{"senior": 20}`؛ فقط بیشترین جریمه حساب میشه و `{}` خاموشش می‌کنه |
 | `blacklist_keywords` | آگهی‌های دارای این کلمات حذف میشن؛ `[]` یعنی هیچی حذف نشه |
-| `country` | کد دو حرفی کشوری که توش زندگی می‌کنی، مثلاً `IR` یا `TR`؛ خالی یعنی آگهی‌های محدود به کشور خاص حذف میشن |
+| `country` | کد دو حرفی کشوری که توش زندگی می‌کنی (Secret به اسم `USER_COUNTRY` بهش اولویت داره)؛ خالی یعنی آگهی‌های محدود به کشور خاص حذف میشن |
 | `relocation` | `true` یعنی شغل‌های حضوری با ویزا هم بیان (Arbeitnow، بیشتر آلمان) |
 | `wwr_categories` | دسته‌های We Work Remotely، مثلاً `["design", "product"]` |
 | `min_fit_score` | حداقل امتیاز برای ارسال (پیش‌فرض ۳۵) |

@@ -96,3 +96,13 @@ def test_sources_use_the_configured_searches(bot_with, monkeypatch):
     b.fetch_remotive(), b.fetch_jobicy(), b.fetch_adzuna(), b.fetch_findwork(), b.fetch_himalayas()
     assert len(calls) == 11
     assert "seo" not in str(calls).lower()
+
+
+def test_user_country_wins_over_the_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("JOB_CONFIG", raising=False)
+    (tmp_path / "config.json").write_text('{"country": "DE"}', encoding="utf-8")
+    monkeypatch.setenv("USER_COUNTRY", " ir ")
+    assert load_config(tmp_path)["country"] == "IR"
+    monkeypatch.setenv("USER_COUNTRY", "Iran")
+    with pytest.raises(ConfigError, match="USER_COUNTRY"):
+        load_config(tmp_path)

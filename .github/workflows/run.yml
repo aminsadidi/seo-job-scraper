@@ -51,6 +51,7 @@ jobs:
           TELEGRAPH_TOKEN:     ${{ secrets.TELEGRAPH_TOKEN }}
           USER_SKILLS:         ${{ secrets.USER_SKILLS }}
           JOB_CONFIG:          ${{ vars.JOB_CONFIG }}
+          USER_COUNTRY:        ${{ secrets.USER_COUNTRY }}
           CL_PROMPT:           ${{ secrets.CL_PROMPT }}
           USER_RESUME:         ${{ secrets.USER_RESUME }}
         run: python bot.py

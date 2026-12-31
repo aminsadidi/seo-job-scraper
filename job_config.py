@@ -136,6 +136,19 @@ def merge_config(overrides) -> dict:
 
 
 def load_config(base_dir: Path) -> dict:
+    """config.json + متغیر USER_COUNTRY که به country اولویت داره"""
+    config = _read_config(base_dir)
+    country = os.environ.get("USER_COUNTRY", "").strip().upper()
+    if country:
+        try:
+            _check("country", country)
+        except ConfigError as e:
+            raise ConfigError(f"USER_COUNTRY: {e}") from e
+        config["country"] = country
+    return config
+
+
+def _read_config(base_dir: Path) -> dict:
     custom = os.environ.get("JOB_CONFIG", "").strip()
     path = base_dir / (custom or "config.json")
     if not path.exists():

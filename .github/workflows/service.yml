@@ -15,7 +15,7 @@ jobs:
   service:
     runs-on: ubuntu-latest
     env:
-      ENABLED: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.TELEGRAM_BOT_TOKEN != '' }}
+      ENABLED: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.SERVICE_BOT_TOKEN != '' }}
     steps:
       - name: Not configured
         if: env.ENABLED != 'true'
@@ -37,7 +37,7 @@ jobs:
         working-directory: service
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          BOT_TOKEN: ${{ secrets.SERVICE_BOT_TOKEN }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/deploy.ndjson
         run: |
           npm ci
@@ -53,7 +53,7 @@ jobs:
       - name: Send today's jobs
         if: env.ENABLED == 'true'
         env:
-          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.SERVICE_BOT_TOKEN }}
           CF_WORKER_URL: ${{ secrets.CF_WORKER_URL }}
           HIMALAYAS_API_KEY: ${{ secrets.HIMALAYAS_API_KEY }}
           ADZUNA_APP_ID: ${{ secrets.ADZUNA_APP_ID }}
