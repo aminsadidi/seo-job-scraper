@@ -36,6 +36,7 @@ import json
 import logging
 import os
 import re
+import sys
 import time
 import traceback
 import urllib.parse
@@ -46,7 +47,7 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
-from job_config import load_config
+from job_config import ConfigError, load_config
 
 try:
     import gspread
@@ -66,10 +67,23 @@ logging.basicConfig(
 log = logging.getLogger(__name__)
 
 load_dotenv()
-CONFIG = load_config(SCRIPT_DIR)
 
-TELEGRAM_TOKEN   = os.environ.get("TELEGRAM_BOT_TOKEN", "")
-TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "")
+def stop(message: str):
+    """توقف با پیام واضح؛ در GitHub Actions بالای صفحه‌ی اجرا نشون داده میشه"""
+    if os.environ.get("GITHUB_ACTIONS"):
+        escaped = message.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+        print(f"::error::{escaped}", flush=True)
+    else:
+        log.error(message)
+    sys.exit(1)
+
+try:
+    CONFIG = load_config(SCRIPT_DIR)
+except ConfigError as e:
+    stop(f"تنظیمات شغل اشتباهه — {e}")
+
+TELEGRAM_TOKEN   = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+TELEGRAM_CHAT_ID = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
 
 RAPIDAPI_KEY       = os.environ.get("RAPIDAPI_KEY", "")
 GSHEET_CREDENTIALS = os.environ.get("GSHEET_CREDENTIALS", "")
@@ -113,6 +127,8 @@ def load_prompt_template() -> str:
     # اول از متغیر محیطی CL_PROMPT بخون
     if CL_PROMPT_TEMPLATE:
         return CL_PROMPT_TEMPLATE.strip()
+    if CONFIG["cover_letter_prompt"].strip():
+        return CONFIG["cover_letter_prompt"].strip()
     # اگه نیست، از فایل prompt.txt بخون
     try:
         prompt_file = SCRIPT_DIR / "prompt.txt"
@@ -538,7 +554,7 @@ def send_telegram(text: str, reply_markup: dict = None, _retries: int = 3) -> bo
             if attempt < _retries:
                 time.sleep(3)
         except Exception as e:
-            log.error(f"Telegram error: {e}")
+            log.error(f"Telegram error: {type(e).__name__}")  # متن خطا توکن رو داره
             return False
     return False
 
@@ -558,11 +574,19 @@ def get_sheets_client():
         log.error(f"Sheets auth error: {e}")
         return None
 
+def open_jobs_sheet(client):
+    """برگه‌ی Jobs رو باز می‌کنه و اگه نباشه می‌سازه"""
+    book = client.open_by_key(GSHEET_ID)
+    try:
+        return book.worksheet(GSHEET_SHEET_NAME)
+    except gspread.WorksheetNotFound:
+        return book.add_worksheet(title=GSHEET_SHEET_NAME, rows=1000, cols=11)
+
 def ensure_sheet_headers(client) -> None:
     if not client:
         return
     try:
-        sheet = client.open_by_key(GSHEET_ID).worksheet(GSHEET_SHEET_NAME)
+        sheet = open_jobs_sheet(client)
         if not sheet.row_values(1):
             sheet.insert_row(
                 ["Job Title", "Company", "Source", "Apply Link", "Posted",
@@ -582,7 +606,7 @@ def batch_append_to_sheet(client, rows: list) -> None:
     if not client or not rows:
         return
     try:
-        sheet = client.open_by_key(GSHEET_ID).worksheet(GSHEET_SHEET_NAME)
+        sheet = open_jobs_sheet(client)
         sheet.append_rows(rows, value_input_option="USER_ENTERED")
         log.info(f"Batch appended {len(rows)} rows to Google Sheets")
     except Exception as e:
@@ -591,10 +615,26 @@ def batch_append_to_sheet(client, rows: list) -> None:
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 def check_required_settings() -> None:
-    if not TELEGRAM_TOKEN:
-        raise ValueError("TELEGRAM_BOT_TOKEN not set")
-    if not TELEGRAM_CHAT_ID:
-        raise ValueError("TELEGRAM_CHAT_ID not set")
+    for name, value in (("TELEGRAM_BOT_TOKEN", TELEGRAM_TOKEN), ("TELEGRAM_CHAT_ID", TELEGRAM_CHAT_ID)):
+        if not value:
+            stop(f"{name} تنظیم نشده. در Settings → Secrets and variables → Actions یک Secret با همین اسم بساز.")
+
+def check_telegram() -> None:
+    """قبل از جستجو مطمئن میشه پیام‌ها به مقصد می‌رسن"""
+    def call(method, **params):
+        try:
+            resp = requests.get(f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/{method}", params=params, timeout=15)
+            return resp.status_code
+        except requests.exceptions.RequestException as e:
+            # متن خطا آدرس و توکن رو داره، پس فقط نوعش لاگ میشه
+            log.warning(f"Telegram check skipped: {type(e).__name__}")
+            return None
+
+    if call("getMe") in (401, 404):
+        stop("تلگرام توکن ربات رو قبول نکرد. TELEGRAM_BOT_TOKEN رو دوباره از BotFather کپی کن.")
+    if call("getChat", chat_id=TELEGRAM_CHAT_ID) in (400, 403):
+        stop("ربات به چت دسترسی نداره. توی تلگرام ربات رو باز کن و Start رو بزن (یا ربات رو ادمین کانال کن) "
+             "و TELEGRAM_CHAT_ID رو چک کن.")
 
 def print_preview(qualified: list, stats: dict) -> None:
     print(f"\n{len(qualified)} qualified jobs | {stats['blacklisted']} filtered | "
@@ -610,6 +650,7 @@ def print_preview(qualified: list, stats: dict) -> None:
 def main(dry_run: bool = False) -> None:
     if not dry_run:
         check_required_settings()
+        check_telegram()
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
     log.info(f"=== SEO Job Scraper v5.0 started at {now} ===")
 

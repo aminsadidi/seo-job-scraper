@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<!-- The page may talk to Telegram only; the token cannot be sent anywhere else. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src https://api.telegram.org; base-uri 'none'; form-action 'none'">
+<title>راه‌اندازی ربات شغل ریموت</title>
+<style>
+:root { color-scheme: light dark; --bg:#f6f7f5; --card:#fff; --ink:#1d2721; --soft:#5a665f; --line:#d5dbd7; --go:#0b6b4f; --on:#fff; --tint:#e3f0eb; --bad:#a32a1c }
+@media (prefers-color-scheme:dark){ :root{ --bg:#121714; --card:#1b221e; --ink:#e8eeea; --soft:#a2afa8; --line:#38433d; --go:#5fcfa8; --on:#0c1a14; --tint:#1f332b; --bad:#ff9d8f } }
+* { box-sizing:border-box }
+body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.9 Vazirmatn,Tahoma,"Segoe UI",sans-serif; padding:24px 16px 64px }
+main { max-width:640px; margin:auto }
+h1 { font-size:1.6rem; line-height:1.5; margin:0 0 4px }
+h2 { font-size:1.15rem; margin:0 0 8px }
+p { margin:0 0 12px } .soft { color:var(--soft); font-size:.9rem }
+section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-top:16px }
+label { display:block; font-weight:bold; margin:12px 0 4px }
+input[type=text],input[type=password],textarea { width:100%; font:inherit; padding:9px 12px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink) }
+[dir=ltr] { text-align:left }
+button,.btn { display:inline-block; font:inherit; font-weight:bold; padding:8px 18px; border:1px solid var(--go); border-radius:8px; background:var(--go); color:var(--on); cursor:pointer; text-decoration:none }
+button.alt,.btn.alt { background:transparent; color:var(--go) }
+button:disabled { opacity:.55; cursor:default }
+:focus-visible { outline:3px solid var(--go); outline-offset:2px }
+.row { display:flex; flex-wrap:wrap; gap:8px; margin:12px 0 }
+.pick { display:inline-flex; align-items:center; gap:8px; font-weight:normal; margin:0; padding:6px 14px; border:1px solid var(--line); border-radius:8px; cursor:pointer }
+.pick:has(:checked) { border-color:var(--go); background:var(--tint) }
+input[type=radio],input[type=checkbox] { accent-color:var(--go) }
+.msg { min-height:1.9em; margin:8px 0 0; overflow-wrap:anywhere } .msg.ok { color:var(--go) } .msg.bad { color:var(--bad) }
+ol { padding-inline-start:22px; margin:0 } ol>li { margin-bottom:20px }
+code { font-family:Consolas,Menlo,monospace; background:var(--tint); padding:1px 6px; border-radius:4px; direction:ltr; unicode-bidi:isolate }
+a { color:var(--go) } a.btn { color:var(--on) } a.btn.alt { color:var(--go) }
+[hidden] { display:none !important }
+</style>
+</head>
+<body>
+<main>
+  <h1>راه‌اندازی ربات شغل ریموت</h1>
+  <p class="soft">حدود ۵ دقیقه، بدون برنامه‌نویسی و رایگان. فقط یک اکانت گیت‌هاب و تلگرام لازم داری.</p>
+
+  <section aria-labelledby="h1x">
+    <h2 id="h1x">۱. پروژه رو Fork کن</h2>
+    <p>دکمه رو بزن، بعد <b>Create fork</b>. یک کپی از ربات توی اکانت خودت ساخته میشه.</p>
+    <a class="btn alt" id="fork" target="_blank" rel="noopener" href="https://github.com/aminsadidi/seo-job-scraper/fork">باز کردن صفحه‌ی Fork</a>
+    <label for="user">نام کاربری گیت‌هابت</label>
+    <input type="text" id="user" dir="ltr" placeholder="username" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="msg bad" id="user-msg" role="status"></p>
+  </section>
+
+  <section aria-labelledby="h2x">
+    <h2 id="h2x">۲. ربات تلگرام بساز</h2>
+    <p>به <a href="https://t.me/BotFather" target="_blank" rel="noopener">BotFather</a> پیام <code>/newbot</code> بده، یک اسم انتخاب کن و توکنی که میده رو اینجا بذار.</p>
+    <label for="token">توکن ربات</label>
+    <input type="password" id="token" dir="ltr" placeholder="123456789:AA..." autocomplete="off">
+    <p class="soft">توکن فقط مستقیم به خود تلگرام فرستاده میشه و جایی ذخیره نمیشه.</p>
+    <button id="check">بررسی توکن</button>
+    <p class="msg" id="token-msg" role="status"></p>
+    <div id="chat-box" hidden>
+      <p>حالا <a id="bot-link" target="_blank" rel="noopener">رباتت رو باز کن</a>، <b>Start</b> رو بزن و یک «سلام» بفرست. بعد دکمه‌ی زیر رو بزن.</p>
+      <p class="soft">می‌خوای آگهی‌ها به کانالت برن؟ ربات رو ادمین کانال کن و یک پست توی کانال بذار.</p>
+      <button id="find">پیدا کردن چت من</button>
+      <div class="row" id="chats" role="radiogroup" aria-label="چت مقصد"></div>
+      <button id="test" class="alt" hidden>ارسال پیام آزمایشی</button>
+      <p class="msg" id="chat-msg" role="status"></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="h3x">
+    <h2 id="h3x">۳. دنبال چه شغلی هستی؟</h2>
+    <div class="row" id="presets" role="radiogroup" aria-labelledby="h3x"></div>
+    <label for="titles">عنوان‌های شغلی به انگلیسی</label>
+    <input type="text" id="titles" dir="ltr" placeholder="Accountant, Bookkeeper">
+    <p class="soft">با کاما جدا کن. کوتاه بنویس؛ سه‌تای اول برای جستجو استفاده میشن.</p>
+    <label for="skills">مهارت‌هات به انگلیسی</label>
+    <textarea id="skills" dir="ltr" rows="2" placeholder="excel, quickbooks, payroll"></textarea>
+    <div class="row"><label class="pick"><input type="checkbox" id="junior" checked> شغل‌های تازه‌کار و میان‌رده رو جلوتر بیار</label></div>
+  </section>
+
+  <section aria-labelledby="h4x">
+    <h2 id="h4x">۴. بذارشون توی گیت‌هاب</h2>
+    <p class="msg bad" id="missing" role="status"></p>
+    <ol id="steps" hidden>
+      <li><b>تنظیمات شغل.</b> صفحه با فایل آماده باز میشه؛ فقط <b>Commit changes</b> رو بزن.
+        <div class="row"><a class="btn" id="go-config" target="_blank" rel="noopener">ساخت config.json</a><button class="alt" id="copy-config">کپی محتوا</button></div>
+        <span class="soft">اگه قبلاً config.json ساختی، <a id="edit-config" target="_blank" rel="noopener">ویرایشش کن</a> و محتوای کپی‌شده رو جایگزین کن.</span></li>
+      <li><b>توکن.</b> توی <b>Name</b> بنویس <code>TELEGRAM_BOT_TOKEN</code>، توکن رو توی <b>Secret</b> بذار و <b>Add secret</b> رو بزن.
+        <div class="row"><button class="alt" data-copy="TELEGRAM_BOT_TOKEN">کپی اسم</button><button class="alt" id="copy-token">کپی توکن</button><a class="btn secret" target="_blank" rel="noopener">باز کردن صفحه‌ی Secret</a></div></li>
+      <li><b>چت.</b> همین کار رو با اسم <code>TELEGRAM_CHAT_ID</code> و مقدار <code id="chat-value"></code> تکرار کن.
+        <div class="row"><button class="alt" data-copy="TELEGRAM_CHAT_ID">کپی اسم</button><button class="alt" id="copy-chat">کپی مقدار</button><a class="btn secret" target="_blank" rel="noopener">باز کردن صفحه‌ی Secret</a></div></li>
+      <li><b>روشن کردن ربات.</b> دکمه‌ی سبز <b>I understand my workflows</b> رو بزن. بعد اگه <b>Enable workflow</b> دیدی، اون رو هم بزن. آخرش <b>Run workflow</b> رو بزن.
+        <div class="row"><a class="btn" id="go-actions" target="_blank" rel="noopener">باز کردن Actions</a></div>
+        <span class="soft">تا دو دقیقه بعد پیام ربات میاد و از فردا هر روز صبح خودش اجرا میشه. اگه اجرا قرمز شد، روش کلیک کن؛ دلیلش به فارسی نوشته شده.</span></li>
+    </ol>
+    <p class="msg" id="copy-msg" role="status"></p>
+  </section>
+
+  <p class="soft" style="margin-top:20px">منابع بیشتر (لینکدین، ایندید و...) و Google Sheets اختیاری هستن: <a href="https://github.com/aminsadidi/seo-job-scraper#readme" target="_blank" rel="noopener">راهنمای کامل</a></p>
+</main>
+<script src="config-builder.js"></script>
+<script src="wizard.js"></script>
+</body>
+</html>

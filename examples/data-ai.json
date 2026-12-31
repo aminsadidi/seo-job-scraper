@@ -12,6 +12,7 @@
     "must be based in the us", "must be authorized to work in the us",
     "native english speaker only", "10+ years", "8+ years", "7+ years"
   ],
+  "cover_letter_prompt": "Write a professional, concise cover letter for the '{title}' position at '{company}'. Focus on my skills in Python, SQL and machine learning. Job link: {url}. Keep it under 250 words.",
   "jsearch_queries": {
     "1": ["Junior Machine Learning Engineer remote", "Data Scientist remote"],
     "2": ["Data Analyst remote", "AI Engineer remote"],
