@@ -45,6 +45,7 @@ jobs:
           AI_API_KEY:          ${{ secrets.AI_API_KEY }}
           AI_MODEL:            ${{ secrets.AI_MODEL }}
           AI_BASE_URL:         ${{ secrets.AI_BASE_URL }}
+          HIMALAYAS_API_KEY:   ${{ secrets.HIMALAYAS_API_KEY }}
           ADZUNA_APP_ID:       ${{ secrets.ADZUNA_APP_ID }}
           ADZUNA_API_KEY:      ${{ secrets.ADZUNA_API_KEY }}
           TELEGRAPH_TOKEN:     ${{ secrets.TELEGRAPH_TOKEN }}

@@ -42,6 +42,8 @@ def run(monkeypatch):
         monkeypatch.setattr(daily, "telegram", telegram)
         monkeypatch.setattr(daily, "service", service)
         monkeypatch.setattr(daily, "collect", lambda: jobs)
+        monkeypatch.setattr(daily, "update_pool", lambda raw: None)
+        monkeypatch.setattr(bot, "fetch_weworkremotely", lambda: [])
         monkeypatch.setattr(daily.logging, "disable", lambda level: None)
         monkeypatch.setattr(bot, "time", bot.time)
         daily.main()

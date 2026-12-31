@@ -1,19 +1,29 @@
 /* Builds config.json from the wizard's answers. Used by index.html and by the tests (node). */
 (function (root) {
   const PRESETS = {
-    seo: { label: "سئو (SEO)", name: "SEO", titles: ["SEO specialist", "SEO content editor", "SEO"],
+    seo: { label: "سئو (SEO)", name: "SEO", wwr: ["sales-and-marketing"], titles: ["SEO specialist", "SEO content editor", "SEO", "Copywriter", "Content writer", "Content editor", "WordPress"],
            skills: ["technical seo", "wordpress", "ahrefs", "semrush", "google analytics", "google search console", "keyword research", "content"] },
-    frontend: { label: "فرانت‌اند", name: "Frontend", titles: ["Frontend", "React", "Vue"],
+    frontend: { label: "فرانت‌اند", name: "Frontend", wwr: ["front-end-programming", "full-stack-programming"], titles: ["Frontend", "React", "Vue", "Front-end", "Front end", "JavaScript"],
            skills: ["javascript", "typescript", "react", "vue", "next.js", "css", "html", "tailwind", "git"] },
-    backend: { label: "بک‌اند", name: "Backend", titles: ["Backend", "Python", "Node.js"],
+    backend: { label: "بک‌اند", name: "Backend", wwr: ["back-end-programming", "full-stack-programming", "devops-sysadmin"], titles: ["Backend", "Python", "Node.js", "Back-end", "Back end", "Django", "Full-stack", "Full stack"],
            skills: ["python", "django", "fastapi", "node.js", "sql", "postgresql", "docker", "redis", "api", "git"] },
-    data: { label: "داده و هوش مصنوعی", name: "Data & AI", titles: ["Machine learning", "Data scientist", "Data analyst"],
+    data: { label: "داده و هوش مصنوعی", name: "Data & AI", wwr: ["programming", "full-stack-programming", "back-end-programming"], titles: ["Machine learning", "Data scientist", "Data analyst", "Data engineer", "AI engineer", "ML", "AI"],
            skills: ["python", "sql", "pandas", "machine learning", "pytorch", "scikit-learn", "nlp", "llm"] },
-    design: { label: "طراحی UI/UX", name: "Design", titles: ["Product designer", "UX", "UI"],
+    design: { label: "طراحی UI/UX", name: "Design", wwr: ["design", "product"], titles: ["Product designer", "UX", "UI", "Designer", "UI/UX"],
            skills: ["figma", "design system", "prototyping", "wireframes", "user research", "usability", "adobe"] },
-    marketing: { label: "مارکتینگ", name: "Marketing", titles: ["Marketing", "Content", "Social media"],
+    marketing: { label: "مارکتینگ", name: "Marketing", wwr: ["sales-and-marketing"], titles: ["Marketing", "Content", "Social media"],
            skills: ["content", "email marketing", "google ads", "google analytics", "copywriting", "campaigns", "hubspot"] },
     custom: { label: "شغل دیگه", name: "", titles: [], skills: [] },
+  };
+
+  // شغل دلخواه توی همه‌ی دسته‌ها جستجو میشه
+  const WWR_ALL = ["programming", "full-stack-programming", "design", "sales-and-marketing", "product",
+                   "devops-sysadmin", "customer-support", "management-and-finance"];
+
+  // کدها باید در job_location.py باشن
+  const COUNTRIES = {
+    IR: "ایران", TR: "ترکیه", AE: "امارات", DE: "آلمان", CA: "کانادا", GB: "انگلستان", AF: "افغانستان", IQ: "عراق",
+    AM: "ارمنستان", GE: "گرجستان", OM: "عمان", NL: "هلند", SE: "سوئد", FR: "فرانسه", IT: "ایتالیا", ES: "اسپانیا", AU: "استرالیا", US: "آمریکا",
   };
 
   function splitList(text) {
@@ -26,7 +36,7 @@
     });
   }
 
-  function buildConfig({ name, titles, skills, juniorOnly }) {
+  function buildConfig({ name, titles, skills, juniorOnly, wwr = WWR_ALL, country = "", relocation = false }) {
     const terms = titles.map(t => t.toLowerCase());
     const top = titles.slice(0, 3);
     const boost = { "part-time": 8, "contract": 5, "remote-first": 8, "async": 5 };
@@ -47,7 +57,11 @@
       jsearch_queries: queries,
       remotive_queries: [{ search: terms[0] }],
       jobicy_queries: terms.slice(0, 3).map(tag => ({ tag, count: 20 })),
+      wwr_categories: wwr,
+      himalayas_queries: terms.slice(0, 3),
       adzuna_queries: terms.slice(0, 3),
+      country,
+      relocation,
       findwork_search: terms[0],
       arbeitnow_terms: terms,
       findwork_terms: terms,
@@ -60,7 +74,7 @@
     return config;
   }
 
-  const api = { PRESETS, splitList, buildConfig };
+  const api = { PRESETS, COUNTRIES, splitList, buildConfig };
   if (typeof module !== "undefined") module.exports = api;
   else root.ConfigBuilder = api;
 })(this);

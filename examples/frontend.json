@@ -23,6 +23,10 @@
     {"tag": "frontend", "count": 20},
     {"tag": "react", "count": 20}
   ],
+  "country": "",
+  "relocation": false,
+  "wwr_categories": ["front-end-programming", "full-stack-programming"],
+  "himalayas_queries": ["frontend", "react"],
   "adzuna_queries": ["frontend developer", "react developer"],
   "findwork_search": "react",
   "arbeitnow_terms": ["frontend", "front-end", "react", "vue", "javascript"],

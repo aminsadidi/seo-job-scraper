@@ -73,6 +73,7 @@
 |------|-------|-------|
 | `TELEGRAM_BOT_TOKEN` | Token ربات (از BotFather) | **اجباری** |
 | `TELEGRAM_CHAT_ID` | Chat ID عددی یا کانال | **اجباری** |
+| `HIMALAYAS_API_KEY` | [کلید رایگان Himalayas](https://himalayas.app/signup/developer) (پیشنهادی) | آگهی‌های جهانی بیشتر |
 | `RAPIDAPI_KEY` | کلید RapidAPI (اختیاری) | برای JSearch |
 | `CF_WORKER_URL` | آدرس Cloudflare Worker (اختیاری) | برای Remote OK + We Work Remotely |
 | `USER_SKILLS` | مهارت‌های تو (اختیاری) | مثلاً: `python, wordpress, seo` |
@@ -228,12 +229,15 @@ Keep it under 250 words, be targeted to the job requirements, and end with a cal
 | `boost_keywords` | کلمه و امتیازش، مثلاً `{"react": 20}` |
 | `title_penalties` | امتیاز منفی برای کلمات عنوان، مثلاً `{"senior": 20}`؛ فقط بیشترین جریمه حساب میشه و `{}` خاموشش می‌کنه |
 | `blacklist_keywords` | آگهی‌های دارای این کلمات حذف میشن؛ `[]` یعنی هیچی حذف نشه |
+| `country` | کد دو حرفی کشوری که توش زندگی می‌کنی، مثلاً `IR` یا `TR`؛ خالی یعنی آگهی‌های محدود به کشور خاص حذف میشن |
+| `relocation` | `true` یعنی شغل‌های حضوری با ویزا هم بیان (Arbeitnow، بیشتر آلمان) |
+| `wwr_categories` | دسته‌های We Work Remotely، مثلاً `["design", "product"]` |
 | `min_fit_score` | حداقل امتیاز برای ارسال (پیش‌فرض ۳۵) |
 | `max_jobs_per_run` | حداکثر آگهی در هر اجرا (پیش‌فرض ۲۰) |
-| `max_job_age_days` | حداکثر سن آگهی به روز (پیش‌فرض ۷) |
+| `max_job_age_days` | حداکثر سن آگهی به روز (پیش‌فرض ۲۱) |
 | `jsearch_queries` | جستجوهای JSearch؛ `"1"` و `"2"` هر روز، `"3"` فقط روزهای زوج |
 | `remotive_queries` / `jobicy_queries` | پارامترهای جستجو در این دو سایت |
-| `adzuna_queries` / `findwork_search` | عبارت جستجو در این دو سایت |
+| `himalayas_queries` / `adzuna_queries` / `findwork_search` | عبارت جستجو در این سایت‌ها |
 | `arbeitnow_terms` / `findwork_terms` | فقط آگهی‌های دارای یکی از این عبارت‌ها نگه داشته میشن |
 
 - هر کلیدی که ننویسی، مقدار پیش‌فرض SEO رو می‌گیره. همه‌ی پیش‌فرض‌ها توی [`job_config.py`](job_config.py) هستن.
@@ -246,20 +250,30 @@ python bot.py --dry-run
 ```
 
 - پرامپت Cover Letter جداست؛ `prompt.txt` رو هم برای حوزه‌ی خودت عوض کن.
-- Cloudflare Worker فعلاً فقط آگهی‌های SEO و محتوا رو می‌گیره. برای حوزه‌ی دیگه، `SEO_TAGS`، `SEO_TERMS` و `feeds` رو توی `cf_worker.js` تغییر بده.
+- Cloudflare Worker دیگه لازم نیست؛ ربات Remote OK و We Work Remotely رو مستقیم می‌خونه. فقط اگه لاگ برای این دو خطا نشون داد ازش استفاده کن.
 
 ---
 
-## 🌍 ربات کجاها رو می‌گرده؟
+## 🌍 از کشور من هم میشه اقدام کرد؟
+
+بیشتر آگهی‌های «ریموت» فقط از آمریکا نیرو می‌گیرن. ربات محل مجاز هر آگهی و متنش (مثل «باید شهروند آمریکا باشید») رو بررسی می‌کنه، آگهی‌های بسته رو حذف می‌کنه و بقیه رو علامت می‌زنه:
+
+| علامت | یعنی |
+|-------|------|
+| 🟢 | از همه‌جای دنیا یا مشخصاً از کشور تو نیرو می‌گیره |
+| 🟡 | منطقه‌ای که کشورت توشه (مثل EMEA)؛ شرایط رو چک کن |
+| ⚪️ | محل مجاز رو ننوشته؛ از کارفرما بپرس |
+| 🛂 | حضوری با ویزا یا نقل مکان |
+| ⚠️ | شرکت آمریکاییه و ممکنه به خاطر تحریم از کشورت نیرو نگیره |
+
+> 🟢 یعنی آگهی محدودیتی برای کشورت ننوشته، نه اینکه استخدام قطعیه. قبل از وقت گذاشتن روی رزومه، شرایط همکاری و پرداخت رو از کارفرما بپرس.
 
 | منبع | نیاز به کلید |
 |------|--------------|
-| Remotive، Jobicy، Arbeitnow، FindWork | ندارد |
-| Adzuna (فقط آگهی‌های آمریکا) | `ADZUNA_APP_ID` و `ADZUNA_API_KEY` |
-| Remote OK، We Work Remotely | `CF_WORKER_URL` |
+| We Work Remotely، Remote OK، Remotive، Jobicy، Arbeitnow، FindWork | ندارد |
+| Himalayas | بدون کلید سهمیه‌اش زود تموم میشه؛ `HIMALAYAS_API_KEY` رایگانه |
+| Adzuna (فقط وقتی `country` برابر `US` باشه) | `ADZUNA_APP_ID` و `ADZUNA_API_KEY` |
 | JSearch (گوگل، لینکدین، ایندید و...) | `RAPIDAPI_KEY` |
-
-> ⚠️ ربات نمی‌تونه تشخیص بده کدوم شرکت‌ها از ایران نیرو نمی‌گیرن. عبارت‌هایی که توی این آگهی‌ها می‌بینی رو به `blacklist_keywords` اضافه کن.
 
 ---
 

@@ -23,6 +23,10 @@
     {"tag": "machine learning", "count": 20},
     {"tag": "python", "count": 20}
   ],
+  "country": "",
+  "relocation": false,
+  "wwr_categories": ["programming", "full-stack-programming", "back-end-programming"],
+  "himalayas_queries": ["machine learning", "data scientist"],
   "adzuna_queries": ["machine learning engineer", "data scientist"],
   "findwork_search": "machine learning",
   "arbeitnow_terms": ["machine learning", "data scientist", "data analyst", "data engineer", "artificial intelligence"],

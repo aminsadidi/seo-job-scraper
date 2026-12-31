@@ -117,7 +117,7 @@ async function fetchRemoteOK() {
           source:       "Remote OK",
           source_emoji: "🟠",
           posted_at:    postedAt,
-          location:     "Remote",
+          location:     j.location || "Remote",
         });
       }
     } catch (e) {
@@ -134,8 +134,8 @@ async function fetchRemoteOK() {
 // ── We Work Remotely (RSS) — پارس با HTMLRewriter ────────────────────────
 async function fetchWeWorkRemotelyRSS() {
   const feeds = [
-    "https://weworkremotely.com/categories/remote-marketing-jobs.rss",
-    "https://weworkremotely.com/categories/remote-writing-editing-jobs.rss",
+    "https://weworkremotely.com/categories/remote-sales-and-marketing-jobs.rss",
+    "https://weworkremotely.com/categories/remote-product-jobs.rss",
   ];
 
   const allJobs = [];
@@ -229,7 +229,7 @@ function parseRSSWithDOM(xml, source, emoji) {
       source,
       source_emoji: emoji,
       posted_at:    postedAt,
-      location:     "Remote",
+      location:     decodeEntities(extractTagContent(itemContent, "region")) || "Remote",
     });
   }
 

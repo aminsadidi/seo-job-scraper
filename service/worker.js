@@ -13,7 +13,8 @@ export class Store extends DurableObject {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.sql.exec(`CREATE TABLE IF NOT EXISTS subscribers (chat TEXT PRIMARY KEY, data TEXT NOT NULL);
-      CREATE TABLE IF NOT EXISTS sent (chat TEXT, job TEXT, at INTEGER, PRIMARY KEY (chat, job)) WITHOUT ROWID;`);
+      CREATE TABLE IF NOT EXISTS sent (chat TEXT, job TEXT, at INTEGER, PRIMARY KEY (chat, job)) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS pool (data TEXT NOT NULL);`);
   }
   get(chat) {
     const row = this.sql.exec("SELECT data FROM subscribers WHERE chat = ?", chat).toArray()[0];
@@ -31,6 +32,14 @@ export class Store extends DurableObject {
   markSent(chat, jobs) {
     if (!this.get(chat)) return;
     for (const job of jobs) this.sql.exec("INSERT OR REPLACE INTO sent VALUES (?, ?, ?)", chat, job, Date.now());
+  }
+  setPool(jobs) {
+    this.sql.exec("DELETE FROM pool");
+    this.sql.exec("INSERT INTO pool VALUES (?)", JSON.stringify(jobs));
+  }
+  getPool() {
+    const row = this.sql.exec("SELECT data FROM pool").toArray()[0];
+    return row ? JSON.parse(row.data) : [];
   }
   list() {
     this.sql.exec("DELETE FROM sent WHERE at < ?", Date.now() - SENT_DAYS * 86_400_000);
@@ -53,19 +62,10 @@ function sameSecret(given, expected) {
   return a.byteLength === b.byteLength && crypto.subtle.timingSafeEqual(a, b);
 }
 
-async function sampleJobs(sub) {
-  try {
-    const url = `https://jobicy.com/api/v2/remote-jobs?count=50&tag=${encodeURIComponent(sub.titles[0].toLowerCase())}`;
-    const resp = await fetch(url, { signal: AbortSignal.timeout(5000), cf: { cacheTtl: 3600, cacheEverything: true } });
-    if (!resp.ok) return [];
-    const words = sub.titles.map(t => new RegExp(`(?<!\\w)${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`, "i"));
-    return ((await resp.json()).jobs || [])
-      .filter(j => /^https:\/\//.test(j.url) && words.some(w => w.test(j.jobTitle)))
-      .slice(0, 5)
-      .map(j => ({ id: `jobicy_${j.id}`, title: j.jobTitle, company: j.companyName, url: j.url }));
-  } catch (e) {
-    return [];
-  }
+/** نمونه‌ی فوری از آگهی‌های جهانی که daily.py هر روز می‌فرسته */
+function pickSamples(pool, sub) {
+  const words = sub.titles.map(t => new RegExp(`(?<!\\w)${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`, "i"));
+  return pool.filter(j => words.some(w => w.test(j.title))).slice(0, 5);
 }
 
 export default {
@@ -82,15 +82,19 @@ export default {
         ctx.waitUntil(fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/answerCallbackQuery`,
           { method: "POST", body: new URLSearchParams({ callback_query_id: update.callback_query.id }) }).catch(() => {}));
       }
-      const reply = await handleUpdate(update, store, sampleJobs);
+      const reply = await handleUpdate(update, store, async sub => pickSamples(await store.getPool(), sub));
       return reply ? Response.json(reply) : new Response("ok");
     }
 
-    if (pathname === "/subscribers" || pathname === "/report") {
+    if (["/subscribers", "/report", "/pool"].includes(pathname)) {
       if (!sameSecret(request.headers.get("Authorization"), `Bearer ${await derive(env.BOT_TOKEN, "api")}`))
         return new Response("Forbidden", { status: 403 });
       if (pathname === "/subscribers" && request.method === "GET")
         return Response.json((await store.list()).map(({ chat, sub, sent }) => ({ chat, sent, config: configFor(sub) })));
+      if (pathname === "/pool" && request.method === "POST") {
+        await store.setPool(await request.json());
+        return new Response("ok");
+      }
       if (pathname === "/report" && request.method === "POST") {
         const { chat, sent = [], gone = false } = await request.json();
         if (gone) await store.remove(chat);

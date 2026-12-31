@@ -18,7 +18,7 @@ h2 { font-size:1.15rem; margin:0 0 8px }
 p { margin:0 0 12px } .soft { color:var(--soft); font-size:.9rem }
 section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; margin-top:16px }
 label { display:block; font-weight:bold; margin:12px 0 4px }
-input[type=text],input[type=password],textarea { width:100%; font:inherit; padding:9px 12px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink) }
+input[type=text],input[type=password],textarea,select { width:100%; font:inherit; padding:9px 12px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--ink) }
 [dir=ltr] { text-align:left }
 button,.btn { display:inline-block; font:inherit; font-weight:bold; padding:8px 18px; border:1px solid var(--go); border-radius:8px; background:var(--go); color:var(--on); cursor:pointer; text-decoration:none }
 button.alt,.btn.alt { background:transparent; color:var(--go) }
@@ -75,7 +75,11 @@ a { color:var(--go) } a.btn { color:var(--on) } a.btn.alt { color:var(--go) }
     <p class="soft">با کاما جدا کن. کوتاه بنویس؛ سه‌تای اول برای جستجو استفاده میشن.</p>
     <label for="skills">مهارت‌هات به انگلیسی</label>
     <textarea id="skills" dir="ltr" rows="2" placeholder="excel, quickbooks, payroll"></textarea>
-    <div class="row"><label class="pick"><input type="checkbox" id="junior" checked> شغل‌های تازه‌کار و میان‌رده رو جلوتر بیار</label></div>
+    <label for="country">کجا زندگی می‌کنی؟</label>
+    <select id="country"></select>
+    <p class="soft">آگهی‌هایی که از کشورت نیرو نمی‌گیرن حذف میشن.</p>
+    <div class="row"><label class="pick"><input type="checkbox" id="junior" checked> شغل‌های تازه‌کار و میان‌رده رو جلوتر بیار</label>
+      <label class="pick"><input type="checkbox" id="relocation"> شغل حضوری با ویزا هم نشون بده (فعلاً آلمان و اروپا)</label></div>
   </section>
 
   <section aria-labelledby="h4x">
