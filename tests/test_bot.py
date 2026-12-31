@@ -82,3 +82,22 @@ def test_missing_token_is_reported(monkeypatch):
     monkeypatch.setattr(bot, "TELEGRAM_TOKEN", "")
     with pytest.raises(ValueError, match="TELEGRAM_BOT_TOKEN"):
         bot.main()
+
+
+def test_senior_titles_rank_below_the_same_junior_job():
+    def score(title):
+        return bot.calculate_fit_score({"title": title, "description": "python wordpress", "remote": True})[0]
+    assert score("SEO Specialist") - score("Senior SEO Specialist") == 20
+    assert score("SEO Specialist") - score("Senior Staff SEO Specialist") == 25
+    assert score("SEO Specialist") == score("Leading SEO Specialist")
+    assert bot.calculate_fit_score({"title": "Director"})[0] == 0
+
+
+def test_dry_run_prints_jobs_and_changes_nothing(monkeypatch, capsys):
+    monkeypatch.setattr(bot, "TELEGRAM_TOKEN", "")
+    for name in ("fetch_jobicy", "fetch_arbeitnow", "fetch_adzuna", "fetch_findwork", "fetch_cloudflare_worker"):
+        monkeypatch.setattr(bot, name, lambda: [])
+    monkeypatch.setattr(bot, "fetch_remotive", lambda: [make_job(1)])
+    bot.main(dry_run=True)  # the fixture fails any Telegram request
+    assert "https://example.com/1" in capsys.readouterr().out
+    assert not bot.SEEN_JOBS_FILE.exists()

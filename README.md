@@ -226,6 +226,7 @@ Keep it under 250 words, be targeted to the job requirements, and end with a cal
 | `skills` | مهارت‌های تو؛ هر کدوم ۷ امتیاز (Secret به اسم `USER_SKILLS` بهش اولویت داره) |
 | `title_keywords` | اگه یکیشون توی عنوان باشه، ۱۲ امتیاز |
 | `boost_keywords` | کلمه و امتیازش، مثلاً `{"react": 20}` |
+| `title_penalties` | امتیاز منفی برای کلمات عنوان، مثلاً `{"senior": 20}`؛ فقط بیشترین جریمه حساب میشه و `{}` خاموشش می‌کنه |
 | `blacklist_keywords` | آگهی‌های دارای این کلمات حذف میشن؛ `[]` یعنی هیچی حذف نشه |
 | `min_fit_score` | حداقل امتیاز برای ارسال (پیش‌فرض ۳۵) |
 | `max_jobs_per_run` | حداکثر آگهی در هر اجرا (پیش‌فرض ۲۰) |
@@ -237,6 +238,13 @@ Keep it under 250 words, be targeted to the job requirements, and end with a cal
 
 - هر کلیدی که ننویسی، مقدار پیش‌فرض SEO رو می‌گیره. همه‌ی پیش‌فرض‌ها توی [`job_config.py`](job_config.py) هستن.
 - اگه اسم کلید یا مقدارش اشتباه باشه، ربات اجرا نمیشه و لاگ دقیقاً میگه کدوم.
+- برای امتحان تنظیمات بدون تلگرام و توکن، روی سیستم خودت اجرا کن (چیزی ارسال یا ذخیره نمیشه):
+
+```bash
+pip install -r requirements.txt
+python bot.py --dry-run
+```
+
 - پرامپت Cover Letter جداست؛ `prompt.txt` رو هم برای حوزه‌ی خودت عوض کن.
 - Cloudflare Worker فعلاً فقط آگهی‌های SEO و محتوا رو می‌گیره. برای حوزه‌ی دیگه، `SEO_TAGS`، `SEO_TERMS` و `feeds` رو توی `cf_worker.js` تغییر بده.
 

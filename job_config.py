@@ -28,6 +28,11 @@ DEFAULTS = {
         "on-page": 10, "part-time": 8, "contract": 5,
         "remote-first": 8, "async": 5, "flexible": 4,
     },
+    # امتیاز منفی؛ فقط در عنوان آگهی بررسی میشه
+    "title_penalties": {
+        "senior": 20, "sr": 20, "lead": 20, "staff": 25, "principal": 30,
+        "director": 30, "head of": 30,
+    },
     "blacklist_keywords": [
         "us residents only", "must reside in us", "must be located in us",
         "must be based in the us", "must be based in us",
@@ -77,8 +82,8 @@ def _is_int(value) -> bool:
 
 def _check(key: str, value) -> None:
     default = DEFAULTS[key]
-    if key == "boost_keywords":
-        ok = isinstance(value, dict) and all(k.strip() and _is_int(v) for k, v in value.items())
+    if key in ("boost_keywords", "title_penalties"):
+        ok = isinstance(value, dict) and all(k.strip() and _is_int(v) and v >= 0 for k, v in value.items())
         expected = 'an object like {"react": 20}'
     elif key == "jsearch_queries":
         ok = isinstance(value, dict) and set(value) <= {"1", "2", "3"} and all(map(_is_strings, value.values()))
