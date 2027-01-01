@@ -22,8 +22,9 @@ import requests
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
 import bot
-from job_config import WWR_CATEGORIES, ConfigError, merge_config
-from job_location import classify
+from job_config import ConfigError, merge_config
+from job_location import UTC_OFFSETS, classify
+from job_sources import far_hours, is_contract, job_levels, missing_skills, utc_offsets, warnings, yearly_usd
 
 TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 SERVICE_URL = os.environ.get("SERVICE_URL", "").strip().rstrip("/")
@@ -32,7 +33,8 @@ CHANNEL_ID = os.environ.get("CHANNEL_ID", "").strip()
 JOBS_PER_USER = 10
 JOBS_IN_CHANNEL = 5
 MIN_REPORTS = 3  # کمتر از این تعداد گزارش نشون داده نمیشه
-MAX_SOURCE_REQUESTS = 200
+MAX_SOURCE_REQUESTS = 250
+MAX_POOL = 1500
 
 RETRY_WAITS = (5, 15, 30, 60, 60)
 
@@ -102,9 +104,14 @@ _WORD = re.compile(r"[a-z][a-z+#.]{2,}")
 _IGNORED = {"and", "the", "for", "with", "remote", "engineer", "developer", "manager", "specialist"}
 
 
+def company_reports(companies: dict, job: dict, country: str) -> dict:
+    name = str(job.get("company") or "").strip().lower()
+    return {**companies.get(f"{name}|{country}", {}), **companies.get(f"{name}|*", {})}
+
+
 def personalize(jobs: list, user: dict) -> list:
     """امتیازها بر اساس 👍 و 👎های قبلی کاربر و گزارش بقیه از شرکت"""
-    own = set(_WORD.findall(" ".join(user["config"].get("job_titles") or []).lower())) | _IGNORED
+    own = set(_WORD.findall(" ".join(user["config"].get("title_keywords") or []).lower())) | _IGNORED
     taste = Counter()
     for vote in user.get("votes") or []:
         for word in set(_WORD.findall(vote["title"].lower())) - own:
@@ -114,6 +121,8 @@ def personalize(jobs: list, user: dict) -> list:
         words = set(_WORD.findall(job["title"].lower()))
         change = sum(max(-2, min(2, taste[w])) * 5 for w in words)
         reports = job.get("reports") or {}
+        if reports.get("scam", 0) >= MIN_REPORTS:
+            continue
         if reports.get("closed", 0) >= MIN_REPORTS:
             change -= 30
         elif reports.get("replied", 0) >= MIN_REPORTS:
@@ -124,45 +133,76 @@ def personalize(jobs: list, user: dict) -> list:
     return sorted(result, key=lambda j: -j[1])
 
 
-def job_buttons(jobs: list, username: str) -> dict:
+TEXT = {
+    "fa": {
+        "share": "📤 برای دوستت بفرست", "title": "💼 <b>{} آگهی تازه برای تو</b>",
+        "marks": "🟢 از کشورت میشه اقدام کرد | 🟡 منطقه‌ای، شرایط رو چک کن | ⚪️ نامشخص | 🛂 حضوری با ویزا",
+        "us": "⚠️ شرکت آمریکایی، احتمال مشکل تحریم", "closed": "⛔️ {} کاربر گفتن کشورت رو قبول نمی‌کنه",
+        "replied": "💬 {} کاربر از کشورت جواب گرفتن", "scam": "🚨 {} کاربر این شرکت رو مشکوک گزارش کردن",
+        "missing": "📚 توی مهارت‌هات نیست: {}", "warn": "🚨 احتیاط: {}", "warnings": bot.WARNING_TEXT,
+        "footer": "👇 شماره‌ی آگهی رو بزن تا نظرت رو بگی یا «اقدام کردم» رو ثبت کنی.\nآگهی بیشتر: /jobs | درخواست‌هام: /applied | تنظیمات: /settings",
+        "asked": "⏰ یک هفته پیش برای <b>{}</b>{} اقدام کردی. جواب دادن؟", "at": " در {}",
+        "yes": "🎉 آره", "no": "نه", "geo": "🌍 کشورم رو قبول نکردن", "text": "✍️ متن پیگیری بده",
+        "learn": "📚 <b>چی یاد بگیری بیشتر به دردت می‌خوره؟</b> (بین {} آگهی مناسب امروز)", "in_jobs": "• {}: در {} آگهی",
+    },
+    "en": {
+        "share": "📤 Share with a friend", "title": "💼 <b>{} new jobs for you</b>",
+        "marks": "🟢 open to your country | 🟡 regional, check the terms | ⚪️ unclear | 🛂 on-site with a visa",
+        "us": "⚠️ US company, sanctions may be a problem", "closed": "⛔️ {} users say it does not accept your country",
+        "replied": "💬 {} users from your country got a reply", "scam": "🚨 {} users reported this company as suspicious",
+        "missing": "📚 Not in your skills: {}", "warn": "🚨 Careful: {}",
+        "warnings": {"fee": "mentions a payment by the applicant", "check": "mentions checks or gift cards",
+                     "chat": "contact through a messenger number or handle", "email": "personal email instead of a company one"},
+        "footer": "👇 Tap a number to rate the job or mark it as applied.\nMore jobs: /jobs | Applications: /applied | Settings: /settings",
+        "asked": "⏰ You applied for <b>{}</b>{} a week ago. Did they reply?", "at": " at {}",
+        "yes": "🎉 Yes", "no": "No", "geo": "🌍 Country not accepted", "text": "✍️ Write a follow-up",
+        "learn": "📚 <b>Which skill would help you most?</b> (from {} matching jobs today)", "in_jobs": "• {}: in {} jobs",
+    },
+}
+
+
+def job_buttons(jobs: list, username: str, t: dict) -> dict:
     numbers = [{"text": str(n), "callback_data": f"open:{key_of(job)}"} for n, (job, _, _) in enumerate(jobs, 1)]
-    rows = [numbers[i:i + 4] for i in range(0, len(numbers), 4)]
+    rows = [numbers[i:i + 5] for i in range(0, len(numbers), 5)]
     if username:
-        rows.append([{"text": "📤 برای دوستت بفرست", "url": f"https://t.me/share/url?url=https://t.me/{username}"}])
+        rows.append([{"text": t["share"], "url": f"https://t.me/share/url?url=https://t.me/{username}"}])
     return {"inline_keyboard": rows}
 
 
-def follow_up(chat: str, item: dict) -> dict:
+def follow_up(chat: str, item: dict, t: dict) -> dict:
     key = item["key"]
-    company = f" در {html.escape(item['company'])}" if item.get("company") else ""
-    return {"chat_id": chat, "parse_mode": "HTML",
-            "text": f"⏰ یک هفته پیش برای <b>{html.escape(item['title'])}</b>{company} اقدام کردی. جواب دادن؟",
+    company = t["at"].format(html.escape(item["company"])) if item.get("company") else ""
+    return {"chat_id": chat, "parse_mode": "HTML", "text": t["asked"].format(html.escape(item["title"]), company),
             "reply_markup": {"inline_keyboard": [
-                [{"text": "🎉 آره", "callback_data": f"ans:{key}:yes"}, {"text": "نه", "callback_data": f"ans:{key}:no"}],
-                [{"text": "🌍 کشورم رو قبول نکردن", "callback_data": f"ans:{key}:geo"}],
-                [{"text": "✍️ متن پیگیری بده", "callback_data": f"text:{key}"}]]}}
+                [{"text": t["yes"], "callback_data": f"ans:{key}:yes"}, {"text": t["no"], "callback_data": f"ans:{key}:no"}],
+                [{"text": t["geo"], "callback_data": f"ans:{key}:geo"}],
+                [{"text": t["text"], "callback_data": f"text:{key}"}]]}}
 
 
-def digest(jobs: list) -> str:
+def digest(jobs: list, t: dict) -> str:
     marks = {"open": "🟢", "region": "🟡", "unknown": "⚪️", "relocation": "🛂"}
-    lines = [f"💼 <b>{len(jobs)} آگهی تازه برای تو</b>",
-             "🟢 از کشورت میشه اقدام کرد | 🟡 منطقه‌ای، شرایط رو چک کن | ⚪️ نامشخص | 🛂 حضوری با ویزا"]
+    lines = [t["title"].format(len(jobs)), t["marks"]]
     for n, (job, score, _) in enumerate(jobs, 1):
         title = html.escape(str(job.get("title") or "")[:120])
         company = html.escape(str(job.get("company") or "")[:60])
         salary = html.escape(str(job.get("salary") or "")[:40])
-        warning = " | ⚠️ شرکت آمریکایی، احتمال مشکل تحریم" if job.get("us_company") else ""
         reports = job.get("reports") or {}
-        if reports.get("closed", 0) >= MIN_REPORTS:
-            warning += f"\n⛔️ {reports['closed']} کاربر گفتن کشورت رو قبول نمی‌کنه"
-        elif reports.get("replied", 0) >= MIN_REPORTS:
-            warning += f"\n💬 {reports['replied']} کاربر از کشورت جواب گرفتن"
+        notes = [t["us"]] if job.get("us_company") else []
+        notes += [t[kind].format(reports[kind]) for kind in ("scam", "closed", "replied") if reports.get(kind, 0) >= MIN_REPORTS]
+        if job.get("warnings"):
+            notes.append(t["warn"].format(", ".join(t["warnings"][w] for w in job["warnings"])))
         if job.get("missing_skills"):
-            warning += f"\n📚 توی مهارت‌هات نیست: {html.escape('، '.join(job['missing_skills'][:3]))}"
+            notes.append(t["missing"].format(html.escape(", ".join(job["missing_skills"][:3]))))
         lines.append(f'\n<b>{n}.</b> {marks.get(job.get("eligibility"), "")} <a href="{html.escape(job["url"])}">{title}</a>\n🏢 {company or "—"}'
-                     f'{f" | 💰 {salary}" if salary else ""} | 📊 {score} | {html.escape(str(job.get("source") or ""))}{warning}')
-    lines.append("\n👇 شماره‌ی آگهی رو بزن تا نظرت رو بگی یا «اقدام کردم» رو ثبت کنی.\nدرخواست‌هام: /applied | تنظیمات: /settings | لغو: /stop")
+                     f'{f" | 💰 {salary}" if salary else ""} | 📊 {score} | {html.escape(str(job.get("source") or ""))}'
+                     + "".join(f"\n{note}" for note in notes))
+    lines.append(f"\n{t['footer']}")
     return "\n".join(lines)
+
+
+def skill_tip(qualified: list, t: dict) -> str:
+    top = bot.top_missing_skills(qualified)
+    return "\n".join([t["learn"].format(len(qualified)), *(t["in_jobs"].format(html.escape(s), n) for s, n in top)]) if top else ""
 
 
 def collect() -> list:
@@ -173,29 +213,43 @@ def collect() -> list:
     return raw
 
 
-def open_jobs(raw: list) -> list:
-    """آگهی‌های جهانی تازه، جدیدترین اول"""
-    pool = [{"id": j["id"], "title": j["title"][:120], "company": j["company"][:60], "url": j["url"]}
-            for j in sorted(raw, key=lambda j: j["posted_at"], reverse=True)
-            if j["url"].startswith("https://") and not j.get("relocation") and not bot.is_too_old(j) and classify(j, "IR") == ("open", False)]
-    return list({j["id"]: j for j in pool}.values())
+def pool_jobs(raw: list) -> list:
+    """آگهی‌های تازه برای جواب فوری ربات، جدیدترین اول، همراه کشورهایی که می‌تونن اقدام کنن"""
+    pool = {}
+    for job in sorted(raw, key=lambda j: j["posted_at"], reverse=True):
+        key = key_of(job)
+        if key in pool or not job["url"].startswith("https://") or job.get("relocation") or bot.is_too_old(job):
+            continue
+        status = {country: classify(job, country) for country in UTC_OFFSETS}
+        where = {kind: [c for c, (s, _) in status.items() if s == kind] for kind in ("open", "region", "unknown")}
+        if not any(where.values()):
+            continue
+        offsets = utc_offsets(job)
+        pool[key] = {
+            "key": key, "id": job["id"], "title": job["title"][:120], "company": job["company"][:60], "url": job["url"],
+            "salary": str(job.get("salary") or "")[:40], "usd": yearly_usd(job.get("salary")), "source": str(job.get("source") or "")[:40],
+            "open": "*" if len(where["open"]) == len(status) else where["open"], "region": where["region"], "unknown": bool(where["unknown"]),
+            "us": classify(job, "IR")[1], "levels": sorted(job_levels(job["title"])), "contract": is_contract(job),
+            "skills": missing_skills(job, [])[:12], "warn": warnings(job),
+            "far": [c for c, mine in UTC_OFFSETS.items() if far_hours(offsets, mine)],
+        }
+    # اگه جا کم اومد، آگهی‌های مخصوص یک کشور حذف بشن نه جهانی‌ها
+    return sorted(pool.values(), key=lambda j: 0 if j["open"] == "*" else 1 if j["region"] else 2)[:MAX_POOL]
 
 
-def update_pool(raw: list) -> None:
-    """برای نمایش فوری به کاربر جدید"""
-    unique = open_jobs(raw)
-    if unique:
+def update_pool(pool: list) -> None:
+    if pool:
         try:
-            service("POST", "/pool", json=unique[:500])
+            service("POST", "/pool", json=pool)
         except requests.exceptions.RequestException:
-            print("sample pool was not updated")
+            print("job pool was not updated")
 
 
-def post_to_channel(raw: list, already: list, username: str) -> None:
+def post_to_channel(pool: list, channel: str, already: list, username: str) -> None:
     """هر روز چند آگهی جهانی از شرکت‌های مختلف در کانال عمومی"""
     seen, companies, picks = set(already), set(), []
-    for job in open_jobs(raw):
-        if job["id"] not in seen and job["company"].lower() not in companies:
+    for job in pool:
+        if job["open"] == "*" and not job["us"] and not job["warn"] and job["id"] not in seen and job["company"].lower() not in companies:
             companies.add(job["company"].lower())
             picks.append(job)
     picks = picks[:JOBS_IN_CHANNEL]
@@ -204,12 +258,12 @@ def post_to_channel(raw: list, already: list, username: str) -> None:
     lines = ["🌍 <b>آگهی‌های امروز که از همه‌جای دنیا نیرو می‌گیرن</b>"]
     lines += [f'\n🟢 <a href="{html.escape(j["url"])}">{html.escape(j["title"])}</a>\n🏢 {html.escape(j["company"] or "—")}' for j in picks]
     lines.append(f"\n🤖 آگهی مخصوص شغل خودت، هر روز و رایگان: @{username}")
-    resp = telegram("sendMessage", {"chat_id": CHANNEL_ID, "text": "\n".join(lines), "parse_mode": "HTML",
+    resp = telegram("sendMessage", {"chat_id": channel, "text": "\n".join(lines), "parse_mode": "HTML",
                                     "link_preview_options": {"is_disabled": True}})
     if resp.ok:
         service("POST", "/report", json={"chat": "channel", "sent": [j["id"] for j in picks]})
     else:
-        bot.stop("پیام کانال ارسال نشد. CHANNEL_ID رو چک کن و ربات رو ادمین کانال کن.")
+        bot.stop("پیام کانال ارسال نشد. ربات رو ادمین کانال کن و آدرس رو با /channel دوباره بفرست.")
 
 
 def main() -> None:
@@ -220,18 +274,11 @@ def main() -> None:
                                    "allowed_updates": ["message", "callback_query"]})
     if not resp.ok:
         bot.stop("تلگرام اتصال ربات رو قبول نکرد. TELEGRAM_BOT_TOKEN رو چک کن.")
-    telegram("setMyCommands", {"commands": [
-        {"command": "start", "description": "انتخاب یا تغییر شغل"},
-        {"command": "settings", "description": "تنظیمات من"},
-        {"command": "skills", "description": "ثبت مهارت‌ها"},
-        {"command": "applied", "description": "درخواست‌های من"},
-        {"command": "stop", "description": "لغو اشتراک"},
-    ]})
-
     username = (telegram("getMe", {}).json() or {}).get("result", {}).get("username", "")
 
     groups = {}
     data = service("GET", "/subscribers").json()
+    telegram("setMyCommands", {"commands": data["commands"]})
     for user in data["users"]:
         groups.setdefault(json.dumps(user["config"], sort_keys=True), []).append(user)
 
@@ -240,40 +287,43 @@ def main() -> None:
     bot.requests.get = fetcher
     bot.time = type("NoWait", (), {"sleep": staticmethod(lambda s: None)})
     sent = quiet = gone = failed = 0
-    bot.configure(merge_config({"wwr_categories": list(WWR_CATEGORIES)}))
-    pool = bot.fetch_weworkremotely()
+    pool = []
+
+    def search(config: dict) -> list:
+        bot.configure(merge_config(config))
+        return [j for j in collect() if str(j.get("url") or "").startswith("http")]
 
     # شغل‌های پرطرفدار اول، تا سقف درخواست‌ها به بیشترین کاربر برسه
     for key, users in sorted(groups.items(), key=lambda g: -len(g[1])):
         try:
-            bot.configure(merge_config(json.loads(key)))
-            raw = [j for j in collect() if str(j.get("url") or "").startswith("http")]
+            raw = search(json.loads(key))
             pool.extend(raw)
         except (ConfigError, RuntimeError):
             failed += len(users)
             continue
         for user in users:
+            t = TEXT.get(user.get("lang"), TEXT["fa"])
             try:
                 for item in user.get("due") or []:
-                    if telegram("sendMessage", follow_up(user["chat"], item)).ok:
+                    if telegram("sendMessage", follow_up(user["chat"], item, t)).ok:
                         service("POST", "/report", json={"chat": user["chat"], "followed": [item["key"]]})
                 country = user["config"].get("country") or ""
-                mine = [{**j, "reports": data["companies"].get(f"{str(j.get('company') or '').strip().lower()}|{country}")} for j in raw]
+                mine = [{**j, "reports": company_reports(data["companies"], j, country)} for j in raw]
                 qualified = personalize(bot.select_jobs(mine, dict.fromkeys(user["sent"], True))[0], user)
                 jobs = qualified[:min(JOBS_PER_USER, user.get("limit") or JOBS_PER_USER)]
                 if not jobs:
                     quiet += 1
                     continue
-                resp = telegram("sendMessage", {"chat_id": user["chat"], "text": digest(jobs), "parse_mode": "HTML",
-                                                "reply_markup": job_buttons(jobs, username),
+                resp = telegram("sendMessage", {"chat_id": user["chat"], "text": digest(jobs, t), "parse_mode": "HTML",
+                                                "reply_markup": job_buttons(jobs, username, t),
                                                 "link_preview_options": {"is_disabled": True}})
                 if resp.ok:
                     service("POST", "/report", json={"chat": user["chat"], "sent": [j["id"] or j["url"] for j, _, _ in jobs],
                                                      "items": [{"key": key_of(j), "title": str(j["title"])[:120], "company": str(j.get("company") or "")[:60],
                                                                 "url": j["url"]} for j, _, _ in jobs]})
                     # جمعه‌ها
-                    if datetime.now(timezone.utc).weekday() == 4 and bot.skill_report(qualified):
-                        telegram("sendMessage", {"chat_id": user["chat"], "text": bot.skill_report(qualified), "parse_mode": "HTML"})
+                    if datetime.now(timezone.utc).weekday() == 4 and skill_tip(qualified, t):
+                        telegram("sendMessage", {"chat_id": user["chat"], "text": skill_tip(qualified, t), "parse_mode": "HTML"})
                     sent += 1
                 elif resp.status_code == 403:  # کاربر ربات رو بلاک کرده
                     service("POST", "/report", json={"chat": user["chat"], "gone": True})
@@ -284,12 +334,19 @@ def main() -> None:
             except requests.exceptions.RequestException:
                 failed += 1
 
+    # جستجوی گسترده آخر از همه، تا سقف درخواست‌ها اول خرج مشترک‌ها بشه
+    try:
+        pool.extend(search(data["poolConfig"]))
+    except (ConfigError, RuntimeError):
+        print("wide search was cut short")
+    pool = pool_jobs(pool)
     update_pool(pool)
-    print(f"sent={sent} no_new_jobs={quiet} left={gone} failed={failed} source_requests={fetcher.count}")
+    print(f"sent={sent} no_new_jobs={quiet} left={gone} failed={failed} source_requests={fetcher.count} pool={len(pool)}")
     if failed:
         bot.stop(f"ارسال برای {failed} نفر انجام نشد.")
-    if CHANNEL_ID:
-        post_to_channel(pool, data["channelSent"], username)
+    channel = data.get("channel") or CHANNEL_ID
+    if channel:
+        post_to_channel(pool, channel, data["channelSent"], username)
 
 
 if __name__ == "__main__":
