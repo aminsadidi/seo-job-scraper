@@ -153,7 +153,7 @@ def test_pool_knows_who_can_apply():
     base = {**JOB, "posted_at": "", "description": "react docker".title()}
     pool = daily.pool_jobs([{**base, "id": "w", "location": "Worldwide", "salary": "$2,000/mo"}, {**base, "id": "t", "location": "Turkey"},
                             {**base, "id": "e", "location": "EMEA", "timezones": [-8]}, {**base, "id": "x", "location": "Remote"}])
-    world, turkey, emea, unclear = pool
+    world, emea, turkey, unclear = pool  # جهانی، منطقه‌ای، بقیه
     assert world["open"] == "*" and world["usd"] == 24000 and {"react", "docker"} <= set(world["skills"])
     assert turkey["open"] == ["TR"] and not turkey["region"]
     assert "IR" in emea["region"] and "US" not in emea["region"] and "IR" in emea["far"]
