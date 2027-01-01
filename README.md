@@ -1,6 +1,6 @@
 # 🤖 ربات یابنده شغل ریموت (Remote Job Scraper Bot)
 
-[![Tests](https://github.com/aminsadidi/seo-job-scraper/actions/workflows/tests.yml/badge.svg)](https://github.com/aminsadidi/seo-job-scraper/actions/workflows/tests.yml)
+[![Tests](https://github.com/aminsadidi/seo-job-scraper/actions/workflows/tests.yml/badge.svg)](https://github.com/aminsadidi/seo-job-scraper/actions/workflows/tests.yml) · [English](README.en.md)
 
 این ربات هر روز آگهی‌های شغلی ریموت و دورکاری رو از سایت‌های مختلف پیدا می‌کنه و مستقیم به تلگرامت می‌فرسته.
 
@@ -12,7 +12,13 @@
 
 ## 👉 [همین الان شروع کن: @sadidiLinkdinbot](https://t.me/sadidiLinkdinbot)
 
-**Start** رو بزن، شغل و کشورت رو انتخاب کن، تمام. رایگانه و هر روز صبح آگهی‌های مخصوص خودت رو می‌گیری. هیچ نصبی لازم نیست.
+**Start** رو بزن، شغلت رو انتخاب کن، تمام. رایگانه و هیچ نصبی لازم نیست.
+
+- ⚡️ `/jobs` همون لحظه آگهی میده؛ بقیه هر روز صبح میان
+- 📄 متن رزومه‌ات رو بفرست تا مهارت‌ها و شغلت رو خودش تنظیم کنه (متن ذخیره نمیشه)
+- 🎚 ۴۲ شغل، فیلتر سطح، حقوق، ساعت کاری و نوع همکاری
+- 👍 👎 از نظرت یاد می‌گیره و یک هفته بعد از اقدام، نتیجه رو می‌پرسه
+- 🚨 نشانه‌های کلاهبرداری رو هشدار میده
 
 ## ✨ چیکار می‌کنه؟
 
@@ -254,6 +260,8 @@ Keep it under 250 words, be targeted to the job requirements, and end with a cal
 | `relocation` | `true` یعنی شغل‌های حضوری با ویزا هم بیان (Arbeitnow، بیشتر آلمان) |
 | `wwr_categories` | دسته‌های We Work Remotely، مثلاً `["design", "product"]` |
 | `levels` | سطح‌هایی که می‌خوای، مثل `["junior", "mid"]`؛ خالی یعنی همه. مقدارها: `intern`, `junior`, `mid`, `senior`, `lead` |
+| `min_salary` | حداقل حقوق سالانه به دلار؛ آگهی‌های بدون حقوق همیشه میان |
+| `near_hours` | `true` یعنی ساعت کاری حداکثر ۴ ساعت با کشورت فاصله داشته باشه |
 | `contract_only` | `true` یعنی فقط پروژه‌ای، قراردادی، پاره‌وقت و کارآموزی |
 | `min_fit_score` | حداقل امتیاز برای ارسال (پیش‌فرض ۳۵) |
 | `max_jobs_per_run` | حداکثر آگهی در هر اجرا (پیش‌فرض ۲۰) |

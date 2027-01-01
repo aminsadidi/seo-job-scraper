@@ -1,7 +1,8 @@
 import bot
 from job_config import merge_config
 from job_location import classify
-from job_sources import BOARD_URLS, COMPANY_BOARDS, is_contract, job_levels, missing_skills, parse_board
+from job_sources import (BOARD_URLS, COMPANY_BOARDS, far_hours, is_contract, job_levels, missing_skills, parse_board,
+                         utc_offsets, warnings, yearly_usd)
 
 GREENHOUSE = {"jobs": [{"id": 1, "title": "SEO Lead", "content": "&lt;p&gt;Use SEO&lt;/p&gt;", "absolute_url": "https://e.com/1",
                         "location": {"name": "Home based - Worldwide"}, "first_published": "2020-01-01T00:00:00Z"},
@@ -84,3 +85,31 @@ def test_levels_filter_by_title():
     qualified, stats = bot.select_jobs(jobs, {})
     bot.configure(config)
     assert {j["id"] for j, _, _ in qualified} == {"Junior SEO", "Senior SEO", "SEO Specialist"} and stats["other_level"] == 2
+
+
+def test_warnings():
+    def signs(text): return warnings({"title": "x", "description": text})
+    assert signs("You must pay a small registration fee before you start.") == ["fee"]
+    assert signs("We will never ask you to pay a registration fee.") == []
+    assert signs("Apply on Telegram: @fast_jobs or write to boss@gmail.com") == ["chat", "email"]
+    assert signs("Support guests via WhatsApp, email and phone.") == []
+
+
+def test_salary_and_hours():
+    assert yearly_usd("USD 125,000-150,000/yr") == 150000 and yearly_usd("€2,000/mo") == 26400
+    assert yearly_usd("$60k - $80k") == 80000 and yearly_usd("$20/hr") == 40000
+    assert yearly_usd("Competitive") == 0 and yearly_usd("XYZ 500000") == 0
+    def hours(text): return utc_offsets({"description": text})
+    assert hours("Located in CET timezone (+/- 3 hours)") == [1] and hours("Time Zone : Pacific time business hours") == [-8]
+    assert hours("Send your CST and ET forms") == [] and utc_offsets({"timezones": [3, -5]}) == [-5, 3]
+    assert far_hours([-8], 3.5) and not far_hours([1, -8], 3.5) and not far_hours([], 3.5)
+
+
+def test_salary_and_hours_filters():
+    config = bot.CONFIG
+    bot.configure(merge_config({"min_salary": 24000, "near_hours": True, "country": "IR", "min_fit_score": 0}))
+    base = {"title": "SEO Specialist", "url": "u", "remote": True, "location": "Worldwide", "description": "technical seo"}
+    jobs = [{**base, "id": "ok"}, {**base, "id": "poor", "company": "a", "salary": "$500/mo"}, {**base, "id": "far", "company": "b", "timezones": [-8]}]
+    qualified, stats = bot.select_jobs(jobs, {})
+    bot.configure(config)
+    assert [j["id"] for j, _, _ in qualified] == ["ok"] and (stats["low_salary"], stats["far_hours"]) == (1, 1)

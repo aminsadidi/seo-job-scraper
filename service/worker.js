@@ -3,8 +3,11 @@
  * پیدا کردن و ارسال آگهی‌ها کار service/daily.py هست که در GitHub Actions اجرا میشه.
  */
 import { DurableObject } from "cloudflare:workers";
-import { companyReports, configFor, handleUpdate } from "./conversation.js";
+import { companyReports, configFor, handleUpdate, poolConfig } from "./conversation.js";
+import { pickJobs } from "./match.js";
+import { STRINGS } from "./strings.js";
 
+const COMMANDS = Object.entries(STRINGS.fa.commands).map(([command, description]) => ({ command, description }));
 const MAX_SUBSCRIBERS = 2000;
 const CHANNEL = "channel";
 const SENT_DAYS = 30;
@@ -19,7 +22,8 @@ export class Store extends DurableObject {
       CREATE TABLE IF NOT EXISTS sent (chat TEXT, job TEXT, at INTEGER, PRIMARY KEY (chat, job)) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS items (chat TEXT, key TEXT, data TEXT NOT NULL, kept INTEGER NOT NULL DEFAULT 0, at INTEGER,
         PRIMARY KEY (chat, key)) WITHOUT ROWID;
-      CREATE TABLE IF NOT EXISTS pool (data TEXT NOT NULL);`);
+      CREATE TABLE IF NOT EXISTS pool (data TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);`);
   }
   get(chat) {
     const row = this.sql.exec("SELECT data FROM subscribers WHERE chat = ?", chat).toArray()[0];
@@ -34,6 +38,30 @@ export class Store extends DurableObject {
     this.sql.exec("DELETE FROM subscribers WHERE chat = ?", chat);
     this.sql.exec("DELETE FROM sent WHERE chat = ?", chat);
     this.sql.exec("DELETE FROM items WHERE chat = ?", chat);
+    this.sql.exec("DELETE FROM settings WHERE key = ?", `lang:${chat}`);
+  }
+  setting(key) {
+    return this.sql.exec("SELECT value FROM settings WHERE key = ?", key).toArray()[0]?.value || "";
+  }
+  getLang(chat) { return this.setting(`lang:${chat}`); }
+  setLang(chat, lang) { this.sql.exec("INSERT OR REPLACE INTO settings VALUES (?, ?)", `lang:${chat}`, lang); }
+  setChannel(channel) { this.sql.exec("INSERT OR REPLACE INTO settings VALUES ('channel', ?)", channel); }
+  /** آگهی فوری از مخزن؛ هر آگهی برای هر نفر فقط یک بار */
+  jobsNow(chat, count) {
+    const sub = this.get(chat);
+    if (!sub) return [];
+    const sent = new Set(this.sql.exec("SELECT job FROM sent WHERE chat = ?", chat).toArray().map(r => r.job));
+    const jobs = pickJobs(this.getPool(), sub, sent, count);
+    this.markSent(chat, jobs.map(j => j.id));
+    this.addItems(chat, jobs.map(({ key, title, company, url }) => ({ key, title, company, url })));
+    return jobs;
+  }
+  stats() {
+    return {
+      subs: this.sql.exec("SELECT data FROM subscribers").toArray().map(r => JSON.parse(r.data)),
+      items: this.sql.exec("SELECT data FROM items WHERE kept = 1").toArray().map(r => JSON.parse(r.data)),
+      channel: this.setting("channel"),
+    };
   }
   addItems(chat, items) {
     if (!this.get(chat)) return;
@@ -75,12 +103,13 @@ export class Store extends DurableObject {
       .map(({ chat, key, data }) => ({ chat, key, ...JSON.parse(data) }));
     const subs = this.sql.exec("SELECT chat, data FROM subscribers").toArray().map(({ chat, data }) => ({ chat, sub: JSON.parse(data) }));
     return {
+      channel: this.setting("channel"),
       channelSent: sent[CHANNEL] || [],
       companies: companyReports(items, Object.fromEntries(subs.map(({ chat, sub }) => [chat, sub.country || ""]))),
       users: subs.map(({ chat, sub }) => {
         const mine = items.filter(i => i.chat === chat);
         return {
-          chat, sub, sent: sent[chat] || [],
+          chat, sub, lang: this.getLang(chat) || "fa", sent: sent[chat] || [],
           votes: mine.filter(i => i.vote).map(({ title, vote }) => ({ title, vote })),
           due: mine.filter(i => i.appliedAt && !i.followed && !i.outcome && i.appliedAt < Date.now() - FOLLOW_UP_DAYS * 86_400_000)
             .map(({ key, title, company }) => ({ key, title, company })),
@@ -102,12 +131,6 @@ function sameSecret(given, expected) {
   return a.byteLength === b.byteLength && crypto.subtle.timingSafeEqual(a, b);
 }
 
-/** نمونه‌ی فوری از آگهی‌های جهانی که daily.py هر روز می‌فرسته */
-function pickSamples(pool, sub) {
-  const words = sub.titles.map(t => new RegExp(`(?<!\\w)${t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\w)`, "i"));
-  return pool.filter(j => words.some(w => w.test(j.title))).slice(0, 5);
-}
-
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
@@ -122,7 +145,7 @@ export default {
         ctx.waitUntil(fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/answerCallbackQuery`,
           { method: "POST", body: new URLSearchParams({ callback_query_id: update.callback_query.id }) }).catch(() => {}));
       }
-      const reply = await handleUpdate(update, store, async sub => pickSamples(await store.getPool(), sub));
+      const reply = await handleUpdate(update, store, env.OWNER_CHAT || "");
       return reply ? Response.json(reply) : new Response("ok");
     }
 
@@ -131,7 +154,7 @@ export default {
         return new Response("Forbidden", { status: 403 });
       if (pathname === "/subscribers" && request.method === "GET") {
         const { users, ...rest } = await store.list();
-        return Response.json({ ...rest, users: users.map(({ sub, ...user }) => ({ ...user, limit: sub.limit || 10, config: configFor(sub) })) });
+        return Response.json({ ...rest, poolConfig: poolConfig(), commands: COMMANDS, users: users.map(({ sub, ...user }) => ({ ...user, limit: sub.limit || 10, config: configFor(sub) })) });
       }
       if (pathname === "/pool" && request.method === "POST") {
         await store.setPool(await request.json());

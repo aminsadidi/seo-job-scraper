@@ -10,6 +10,7 @@ classify() یکی از این‌ها رو برمی‌گردونه:
 
 import html
 import re
+from functools import lru_cache
 
 _REGIONS = {
     "EUROPE": "AL AD AT BE BA BG BY CH CY CZ DE DK EE ES FI FR GB GR HR HU IE IS IT LI LT LU LV MC MD ME MK MT NL NO PL PT RO RS RU SE SI SK UA XK",
@@ -59,6 +60,14 @@ VN:vietnam ZA:south africa ZM:zambia ZW:zimbabwe
 COUNTRIES = {code: names.strip().split("|")
              for code, names in re.findall(r"([A-Z]{2}):(.+?)(?=\s[A-Z]{2}:|\s*$)", " ".join(_COUNTRY_NAMES.split()))}
 
+# ساعت تقریبی هر کشور؛ کشورهای بزرگ، منطقه‌ی پرجمعیت‌تر
+UTC_OFFSETS = {
+    "IR": 3.5, "TR": 3, "AE": 4, "DE": 1, "CA": -5, "GB": 0, "AF": 4.5, "IQ": 3, "AM": 4, "GE": 4, "OM": 4, "NL": 1, "SE": 1, "FR": 1,
+    "IT": 1, "ES": 1, "AU": 10, "US": -6, "AT": 1, "CH": 1, "BE": 1, "DK": 1, "NO": 1, "FI": 2, "PL": 1, "PT": 0, "CY": 2, "GR": 2,
+    "RO": 2, "RS": 1, "UA": 2, "RU": 3, "KZ": 5, "UZ": 5, "TJ": 5, "AZ": 4, "QA": 3, "KW": 3, "SA": 3, "BH": 3, "LB": 2, "SY": 3,
+    "JO": 3, "EG": 2, "PK": 5, "IN": 5.5, "MY": 8, "ID": 7, "TH": 7, "SG": 8, "JP": 9, "KR": 9, "NZ": 12, "BR": -3, "MX": -6, "ZA": 2,
+}
+
 # کشورهایی که شرکت‌های آمریکایی معمولاً به خاطر تحریم ازشون نیرو نمی‌گیرن
 SANCTIONED = frozenset("CU IR SY".split())
 
@@ -84,6 +93,12 @@ _US_COMPANY = re.compile(r"Headquarters:\s*(?:</?\w+[^>]*>|\s)*[^<\n]{0,60}?(?:\
                          r"AZ|CA|CO|CT|FL|GA|IL|MA|MD|MI|MN|NC|NJ|NV|NY|OH|OR|PA|TN|TX|UT|VA|WA)\b)")
 
 
+@lru_cache(maxsize=4096)
+def _mentions(pattern, text: str) -> bool:
+    return bool(pattern.search(text))
+
+
+@lru_cache(maxsize=4096)
 def parse_location(text: str) -> tuple:
     """(همه‌جای دنیا؟، کشورهای صریح، کشورهای منطقه‌ها، متن نامفهوم؟)"""
     text = re.sub(r"\([^)]*timezones?[^)]*\)|\b[\w ]+ timezones?\b", " ", text or "", flags=re.I)
@@ -106,16 +121,16 @@ def classify(job: dict, country: str) -> tuple:
         return "closed", False
     worldwide, named, regional, unclear = parse_location(location)
 
-    if country in SANCTIONED and _SANCTIONS_TEXT.search(description):
+    if country in SANCTIONED and _mentions(_SANCTIONS_TEXT, description):
         return "closed", False
-    if country != "US" and _CLOSED_TEXT.search(f"{job.get('title') or ''}. {description}"):
+    if country != "US" and _mentions(_CLOSED_TEXT, f"{job.get('title') or ''}. {description}"):
         return "closed", False
     # محدودیت داخل عنوان، مثل «Developer (Europe)»
     for part in re.findall(r"\(([^)]*)\)", job.get("title") or ""):
         everywhere, countries, area, other = parse_location(part)
         if (countries or area) and not everywhere and not other and country not in countries | area:
             return "closed", False
-    risky = country in SANCTIONED and bool(job.get("us_company") or _US_COMPANY.search(description))
+    risky = country in SANCTIONED and bool(job.get("us_company") or _mentions(_US_COMPANY, description))
     if worldwide or country in named:
         return "open", risky
     if country in regional:

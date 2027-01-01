@@ -3,7 +3,7 @@ name: Shared bot 🌍
 # فقط برای صاحب ربات عمومی. بدون Secret به اسم CLOUDFLARE_API_TOKEN کاری نمی‌کنه.
 on:
   schedule:
-    - cron: "50 3 * * *"
+    - cron: "41 3 * * *"
   push:  # فقط نصب نسخه‌ی تازه، بدون ارسال
     branches: [main]
     paths: ["service/**", "docs/config-builder.js"]
@@ -41,10 +41,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN || secrets.CLOUDFLER }}
           BOT_TOKEN: ${{ secrets.SERVICE_BOT_TOKEN || secrets.TELEGRAM_BOT_TOKEN }}
+          OWNER_CHAT: ${{ secrets.TELEGRAM_CHAT_ID }}
           WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/deploy.ndjson
         run: |
           npm ci
-          printf '%s' "$BOT_TOKEN" | jq -Rs '{BOT_TOKEN: (. | gsub("\\s"; ""))}' > "$RUNNER_TEMP/secrets.json"
+          jq -n '{BOT_TOKEN: (env.BOT_TOKEN | gsub("\\s"; "")), OWNER_CHAT: (env.OWNER_CHAT | gsub("\\s"; ""))}' > "$RUNNER_TEMP/secrets.json"
           npx wrangler deploy --secrets-file "$RUNNER_TEMP/secrets.json"
           rm "$RUNNER_TEMP/secrets.json"
           url=$(jq -r 'select(.type == "deploy") | .targets[]? | select(test("workers\\.dev")) | sub("^(https://)?"; "https://")' "$WRANGLER_OUTPUT_FILE_PATH" | head -n 1)

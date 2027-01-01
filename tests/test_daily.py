@@ -26,7 +26,7 @@ keyboards = []
 
 @pytest.fixture
 def run(monkeypatch):
-    def go(users, jobs, statuses=None, companies=None, channel_sent=()):
+    def go(users, jobs, statuses=None, companies=None, channel_sent=(), channel=""):
         messages, reports = {}, []
 
         def telegram(method, payload):
@@ -38,7 +38,8 @@ def run(monkeypatch):
 
         def service(method, path, **kwargs):
             if path == "/subscribers":
-                return Response(data={"users": users, "companies": companies or {}, "channelSent": list(channel_sent)})
+                return Response(data={"users": users, "companies": companies or {}, "channelSent": list(channel_sent), "channel": channel,
+                                      "poolConfig": {}, "commands": []})
             reports.append(kwargs["json"])
 
         monkeypatch.setattr(daily, "TOKEN", "t")
@@ -46,11 +47,10 @@ def run(monkeypatch):
         monkeypatch.setattr(daily, "telegram", telegram)
         monkeypatch.setattr(daily, "service", service)
         monkeypatch.setattr(daily, "collect", lambda: jobs)
-        monkeypatch.setattr(daily, "update_pool", lambda raw: None)
-        monkeypatch.setattr(bot, "fetch_weworkremotely", lambda: [])
+        monkeypatch.setattr(daily, "update_pool", lambda pool: None)
         monkeypatch.setattr(daily.logging, "disable", lambda level: None)
         monkeypatch.setattr(bot, "time", bot.time)
-        monkeypatch.setattr(bot, "skill_report", lambda qualified: "")
+        monkeypatch.setattr(daily, "skill_tip", lambda qualified, t: "")
         keyboards.clear()
         daily.main()
         return messages, reports
@@ -63,7 +63,7 @@ def user(chat, sent=(), **config):
 
 
 JOB = {"id": "j1", "title": "Junior <SEO>", "company": "A&B", "url": "https://e.com/?a=1&b=2",
-       "description": "technical seo python", "remote": True, "source": "Test"}
+       "description": "technical seo python", "remote": True, "posted_at": "", "source": "Test"}
 
 
 def test_new_jobs_are_sent_once_and_reported(run):
@@ -103,7 +103,7 @@ def test_same_search_is_fetched_once(monkeypatch):
 
 def test_votes_change_the_order():
     jobs = [({"title": "SEO Writer"}, 60, []), ({"title": "SEO Analyst"}, 60, [])]
-    person = {"config": {"job_titles": ["SEO"]}, "votes": [{"title": "SEO Analyst", "vote": 1}, {"title": "SEO Writer", "vote": -1}]}
+    person = {"config": {"title_keywords": ["seo"]}, "votes": [{"title": "SEO Analyst", "vote": 1}, {"title": "SEO Writer", "vote": -1}]}
     assert [(j["title"], s) for j, s, _ in daily.personalize(jobs, person)] == [("SEO Analyst", 65), ("SEO Writer", 55)]
 
 
@@ -120,11 +120,10 @@ def test_follow_up_is_sent_once(run):
     assert "&lt;T&gt;" in messages["1"] and reports == [{"chat": "1", "followed": ["k"]}]
 
 
-def test_channel_gets_open_jobs_from_different_companies(run, monkeypatch):
-    monkeypatch.setattr(daily, "CHANNEL_ID", "@c")
+def test_channel_gets_open_jobs_from_different_companies(run):
     jobs = [{**JOB, "id": i, "company": c, "location": place, "posted_at": ""} for i, c, place in
             [("a", "A", "Worldwide"), ("b", "A", "Worldwide"), ("c", "C", "USA Only"), ("d", "D", "Worldwide"), ("e", "E", "Worldwide")]]
-    messages, reports = run([user("1", sent=["a", "b", "c", "d", "e"])], jobs, channel_sent=["e"])
+    messages, reports = run([user("1", sent=["a", "b", "c", "d", "e"])], jobs, channel_sent=["e"], channel="@c")
     assert "t.me" not in messages["@c"] and "@job_bot" in messages["@c"]
     assert reports == [{"chat": "channel", "sent": ["a", "d"]}]
 
@@ -142,3 +141,20 @@ def test_waits_for_a_new_worker_address(monkeypatch):
     monkeypatch.setattr(daily.requests, "request", request)
     monkeypatch.setattr(daily, "real_sleep", lambda s: None)
     assert daily.service("GET", "/subscribers").json() == 1
+
+
+def test_english_digest_and_scam_reports(run):
+    messages, _ = run([{**user("1"), "lang": "en"}], [{**JOB, "description": JOB["description"] + " mail boss@gmail.com"}])
+    assert "new jobs for you" in messages["1"] and "personal email" in messages["1"]
+    assert run([user("1")], [JOB], companies={"a&b|*": {"scam": 3}})[0] == {}
+
+
+def test_pool_knows_who_can_apply():
+    base = {**JOB, "posted_at": "", "description": "react docker".title()}
+    pool = daily.pool_jobs([{**base, "id": "w", "location": "Worldwide", "salary": "$2,000/mo"}, {**base, "id": "t", "location": "Turkey"},
+                            {**base, "id": "e", "location": "EMEA", "timezones": [-8]}, {**base, "id": "x", "location": "Remote"}])
+    world, emea, turkey, unclear = pool  # جهانی، منطقه‌ای، بقیه
+    assert world["open"] == "*" and world["usd"] == 24000 and {"react", "docker"} <= set(world["skills"])
+    assert turkey["open"] == ["TR"] and not turkey["region"]
+    assert "IR" in emea["region"] and "US" not in emea["region"] and "IR" in emea["far"]
+    assert unclear["unknown"] and not unclear["open"]

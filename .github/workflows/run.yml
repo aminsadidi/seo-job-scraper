@@ -2,7 +2,7 @@ name: Job Search Bot 🤖
 
 on:
   schedule:
-    - cron: "30 3 * * *"   # هر روز ساعت ۷ صبح ایران
+    - cron: "17 3 * * *"   # هر روز ساعت ۷ صبح ایران
   workflow_dispatch:
 
 env:

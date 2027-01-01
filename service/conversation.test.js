@@ -1,14 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import builder from "../docs/config-builder.js";
+import { pickJobs, readResume } from "./match.js";
+import { STRINGS } from "./strings.js";
 import { companyReports, configFor, handleUpdate } from "./conversation.js";
 
 function memoryStore() {
-  const subs = new Map(), sent = [], items = new Map();
-  return { subs, sent, items, getItem: async (c, k) => items.get(k) ?? null,
+  const subs = new Map(), items = new Map(), langs = new Map(), pool = [];
+  const store = { subs, items, pool, channel: "", getLang: async c => langs.get(c), setLang: async (c, l) => { langs.set(c, l); },
+           setChannel: async c => { store.channel = c; }, stats: async () => ({ subs: [...subs.values()], items: [...items.values()], channel: store.channel }),
+           jobsNow: async (c, n) => pickJobs(pool, subs.get(c), new Set(), n), getItem: async (c, k) => items.get(k) ?? null,
            updateItem: async (c, k, patch) => { items.set(k, { ...items.get(k), ...patch }); },
            applications: async () => [...items.values()].filter(i => i.appliedAt), get: async c => subs.get(c) ?? null, save: async (c, s) => (subs.set(c, s), true),
-           remove: async c => { subs.delete(c); }, markSent: async (c, ids) => { sent.push(...ids); } };
+           remove: async c => { subs.delete(c); } };
+  return store;
 }
 const chat = { id: 7, type: "private" };
 const say = text => ({ message: { chat, text } });
@@ -17,15 +22,12 @@ const press = data => ({ callback_query: { id: "1", data, message: { chat, messa
 test("start, pick a job, done", async () => {
   const store = memoryStore();
   const menu = await handleUpdate(say("/start"), store);
-  assert.equal(menu.reply_markup.inline_keyboard.flat().length, 8);
+  assert.equal(menu.reply_markup.inline_keyboard.flat().length, 10);
   assert.equal(store.subs.size, 0);
   assert.match((await handleUpdate(press("done::frontend"), store)).text, /کجا زندگی/);
-  const done = await handleUpdate(press("in:IR"), store, async () => [{ id: "a1", title: "<React>", company: "X&Y", url: "https://e.com" }]);
+  const done = await handleUpdate(press("in:IR"), store);
   assert.equal(done.method, "editMessageText");
-  assert.match(done.text, /&lt;React&gt;.*X&amp;Y/);
-  assert.deepEqual(store.sent, ["a1"]);
-  assert.match((await handleUpdate(press("job:seo"), store)).text, /ایران/);
-  await handleUpdate(press("job:frontend"), store);
+  assert.match(done.text, /ایران/);
   const config = configFor(store.subs.get("7"));
   assert.equal(config.name, "Frontend");
   assert.equal(config.country, "IR");
@@ -63,7 +65,7 @@ test("vote, reason, apply and answer", async () => {
   assert.match(card.text, /&lt;SEO&gt;/);
   await handleUpdate(press("up:k1"), store);
   assert.equal(store.items.get("k1").vote, 1);
-  assert.equal((await handleUpdate(press("down:k1"), store)).reply_markup.inline_keyboard.length, 3);
+  assert.equal((await handleUpdate(press("down:k1"), store)).reply_markup.inline_keyboard.length, 4);
   await handleUpdate(press("why:k1:geo"), store);
   assert.deepEqual([store.items.get("k1").vote, store.items.get("k1").reason], [0, "geo"]);
   await handleUpdate(press("applied:k1"), store);
@@ -76,9 +78,9 @@ test("vote, reason, apply and answer", async () => {
 
 test("company reports count people per country", () => {
   const items = [{ chat: "1", company: "Acme", reason: "geo" }, { chat: "1", company: "acme ", reason: "geo" },
-                 { chat: "2", company: "Acme", outcome: "geo" }, { chat: "3", company: "Acme", outcome: "yes" }, { chat: "4", company: "Acme", reason: "geo" }];
+                 { chat: "2", company: "Acme", outcome: "geo" }, { chat: "3", company: "Acme", outcome: "yes" }, { chat: "4", company: "Acme", reason: "geo" }, { chat: "4", company: "Acme", reason: "scam" }];
   assert.deepEqual(companyReports(items, { 1: "IR", 2: "IR", 3: "TR", 4: "" }),
-    { "acme|IR": { closed: 2, replied: 0 }, "acme|TR": { closed: 0, replied: 1 } });
+    { "acme|IR": { closed: 2 }, "acme|TR": { replied: 1 }, "acme|*": { scam: 1 } });
 });
 
 const buttons = r => r.reply_markup.inline_keyboard.flat();
@@ -131,9 +133,90 @@ test("subscribers from the first version still work", async () => {
   assert.equal(buttons(await handleUpdate(press("skills"), store))[0].text, "✅ react");
 });
 
+test("buttons of the first menu still work", async () => {
+  const store = memoryStore();
+  await handleUpdate(press("job:frontend"), store);
+  assert.deepEqual(store.subs.get("7").jobs, ["frontend"]);
+});
+
 test("every button fits Telegram's 64-byte limit", async () => {
   const keys = Object.keys(builder.PRESETS).filter(k => k !== "custom").sort((a, b) => b.length - a.length).slice(0, 3);
   for (const group of ["", ...Object.keys(builder.GROUPS)])
     for (const b of buttons(await handleUpdate(press(`cat:${group}:${keys}`), memoryStore())))
       assert.ok(Buffer.byteLength(b.callback_data) <= 64, b.callback_data);
+});
+
+const poolJob = extra => ({ key: "k", id: "i", title: "Frontend Engineer", company: "A", url: "https://e.com", salary: "", usd: 0, source: "S",
+  open: "*", region: [], unknown: false, us: false, levels: [], contract: false, skills: [], warn: [], far: [], ...extra });
+
+test("instant jobs respect the settings", () => {
+  const sub = { titles: ["Frontend"], skills: ["react"], country: "IR", levels: ["junior"], minSalary: 1000, near: true };
+  const pool = [poolJob({ id: "plain" }), poolJob({ id: "best", company: "B", skills: ["react"] }), poolJob({ id: "senior", levels: ["senior"] }),
+    poolJob({ id: "closed", open: ["TR"] }), poolJob({ id: "poor", usd: 5000 }), poolJob({ id: "far", far: ["IR"] }), poolJob({ id: "other", title: "Chef" }),
+    poolJob({ id: "sent", company: "C" }), poolJob({ id: "region", company: "D", open: [], region: ["IR"] })];
+  const picked = pickJobs(pool, sub, new Set(["sent"]), 5);
+  assert.deepEqual(picked.map(j => [j.id, j.mark]), [["best", "🟢"], ["plain", "🟢"], ["region", "🟡"]]);
+  assert.deepEqual(pickJobs([poolJob({ open: ["TR"] }), poolJob({ id: "r", open: [], region: ["TR"] })], { titles: ["Frontend"], skills: [] }, new Set(), 5).map(j => j.id), ["r"]);
+});
+
+test("/jobs shows jobs with numbers", async () => {
+  const store = memoryStore();
+  assert.match((await handleUpdate(say("/jobs"), store)).text, /سلام/);
+  await handleUpdate(press("done::frontend"), store);
+  assert.match((await handleUpdate(say("/jobs"), store)).text, /ندارم/);
+  store.pool.push(poolJob({ title: "<b>Frontend", warn: ["fee"], us: true }));
+  const r = await handleUpdate(press("now"), store);
+  assert.equal(r.method, "sendMessage");
+  assert.match(r.text, /&lt;b&gt;Frontend[^]*تحریم[^]*احتیاط/);
+  assert.equal(buttons(r)[0].callback_data, "open:k");
+});
+
+const RESUME = "Accountant for six years at a trading company. Tools: QuickBooks, Xero and Excel. Payroll, reconciliation and IFRS reporting for 40 people. ".repeat(2);
+
+test("a resume sets everything up and is not stored", async () => {
+  const store = memoryStore();
+  assert.match((await handleUpdate(say(RESUME), store)).text, /مهارت توی رزومه[^]*کجا زندگی/);
+  assert.deepEqual(store.subs.get("7").jobs, ["accounting"]);
+  assert.ok(!JSON.stringify(store.subs.get("7")).includes("trading"));
+  await handleUpdate(press("done::frontend"), store);
+  const r = await handleUpdate(say(RESUME), store);
+  assert.ok(store.subs.get("7").skills.includes("xero") && store.subs.get("7").skills.includes("react"));
+  assert.equal(find(r, "همین شغل"), "done::accounting");
+  assert.match((await handleUpdate(say("word ".repeat(60)), store)).text, /پیدا نکردم/);
+  assert.deepEqual(readResume("nothing here").jobs, []);
+});
+
+test("English for others, Persian by default, switchable", async () => {
+  const from = code => ({ message: { chat, from: { language_code: code }, text: "/start" } });
+  assert.match((await handleUpdate(from("en"), memoryStore())).text, /سلام/);
+  assert.match((await handleUpdate(from("de"), memoryStore())).text, /^Hi!/);
+  const store = memoryStore();
+  await handleUpdate(press("lang:en"), store);
+  for (const step of ["cat:dev:", "done::frontend", "in:DE", "level", "salary", "count", "skills", "level:mid", "salary:1000", "near:yes", "settings"]) {
+    const r = await handleUpdate(press(step), store);
+    assert.doesNotMatch(r.text + buttons(r).map(b => b.text).filter(t => !t.includes("🌐")).join(), /[\u0600-\u06ff]|undefined/, step);
+  }
+  const config = configFor(store.subs.get("7"));
+  assert.deepEqual([config.min_salary, config.near_hours, config.country], [12000, true, "DE"]);
+  assert.match((await handleUpdate(say("/pay"), store)).text, /Wise/);
+});
+
+test("both languages have the same texts", () => {
+  const shape = o => Object.entries(o).map(([k, v]) => (v && typeof v === "object" ? `${k}{${shape(v)}}` : `${k}:${typeof v}`)).sort().join();
+  assert.equal(shape(STRINGS.fa), shape(STRINGS.en));
+});
+
+test("only the owner sees stats and links the channel", async () => {
+  const store = memoryStore();
+  await handleUpdate(press("done::seo"), store);
+  assert.match((await handleUpdate(say("/stats"), store, "7")).text, /مشترک‌ها: 1/);
+  assert.match((await handleUpdate(say("/channel https://t.me/my_jobs"), store, "7")).text, /@my_jobs/);
+  assert.equal(store.channel, "@my_jobs");
+  await handleUpdate({ message: { chat, text: "x", forward_origin: { type: "channel", chat: { id: -1001234 } } } }, store, "7");
+  assert.equal(store.channel, "-1001234");
+  for (const owner of ["8", ""]) {
+    assert.doesNotMatch((await handleUpdate(say("/stats"), store, owner)).text, /مشترک‌ها/);
+    await handleUpdate(say("/channel @evil_channel"), store, owner);
+    assert.equal(store.channel, "-1001234");
+  }
 });

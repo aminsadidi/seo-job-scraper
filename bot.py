@@ -50,8 +50,9 @@ import requests
 from dotenv import load_dotenv
 
 from job_config import ConfigError, load_config
-from job_location import classify
-from job_sources import BOARD_URLS, COMPANY_BOARDS, is_contract, job_levels, missing_skills, parse_board
+from job_location import UTC_OFFSETS, classify
+from job_sources import (BOARD_URLS, COMPANY_BOARDS, far_hours, is_contract, job_levels, missing_skills, parse_board,
+                         utc_offsets, warnings, yearly_usd)
 
 try:
     import gspread
@@ -319,6 +320,7 @@ def fetch_himalayas() -> list:
                     "posted_at":    datetime.fromtimestamp(j["pubDate"], timezone.utc).strftime("%Y-%m-%d") if j.get("pubDate") else "",
                     "location":     ", ".join(j.get("locationRestrictions") or []) or "Worldwide",
                     "type":         str(j.get("employmentType") or ""),
+                    "timezones":    j.get("timezoneRestrictions") or [],
                 })
         except Exception as e:
             log.error(f"Himalayas error: {e}")
@@ -696,6 +698,8 @@ def format_job(job: dict, score: int, skills: list) -> str:
     lines.append(f"📊 {_score_bar(score)} {score}/100")
     if skills:
         lines.append(f"✅ {', '.join(html.escape(s) for s in skills)}")
+    if job.get("warnings"):
+        lines.append(f"🚨 احتیاط: {'، '.join(WARNING_TEXT[w] for w in job['warnings'])}")
     if job.get("missing_skills"):
         lines.append(f"📚 توی آگهی هست ولی توی مهارت‌هات نیست: {', '.join(job['missing_skills'][:4])}")
     lines.append(f"{semoji} {source}")
@@ -704,11 +708,21 @@ def format_job(job: dict, score: int, skills: list) -> str:
 
     return "\n".join(lines)
 
+WARNING_TEXT = {
+    "fee": "آگهی از پرداخت پول توسط متقاضی حرف می‌زنه",
+    "check": "آگهی از چک یا کارت هدیه حرف می‌زنه",
+    "chat": "ارتباط فقط با شماره یا آیدی پیام‌رسان",
+    "email": "ایمیل شخصی به جای ایمیل شرکت",
+}
+
+def top_missing_skills(qualified: list) -> list:
+    counts = Counter(s for job, _, _ in qualified for s in job.get("missing_skills") or [])
+    return [(s, n) for s, n in counts.most_common(3) if n >= 2] if len(qualified) >= 5 else []
+
 def skill_report(qualified: list) -> str:
     """مهارت‌هایی که بیشتر از همه توی آگهی‌های مناسب کاربر اومدن و توی مهارت‌هاش نیستن"""
-    counts = Counter(s for job, _, _ in qualified for s in job.get("missing_skills") or [])
-    top = [(s, n) for s, n in counts.most_common(3) if n >= 2]
-    if len(qualified) < 5 or not top:
+    top = top_missing_skills(qualified)
+    if not top:
         return ""
     lines = [f"📚 <b>چی یاد بگیری بیشتر به دردت می‌خوره؟</b> (بین {len(qualified)} آگهی مناسب امروز)"]
     lines += [f"• {html.escape(s)}: در {n} آگهی" for s, n in top]
@@ -931,7 +945,7 @@ def select_jobs(raw_jobs: list, seen_jobs: dict) -> tuple:
     # ── فیلتر + امتیازدهی ────────────────────────────────────────────────────
     seen_ids = set()
     title_keys = set()
-    stats = {"closed": 0, "not_contract": 0, "other_level": 0, "blacklisted": 0, "seen": 0, "old": 0, "low_score": 0}
+    stats = {"closed": 0, "not_contract": 0, "other_level": 0, "low_salary": 0, "far_hours": 0, "blacklisted": 0, "seen": 0, "old": 0, "low_score": 0}
     qualified = []
 
     for job in raw_jobs:
@@ -975,6 +989,17 @@ def select_jobs(raw_jobs: list, seen_jobs: dict) -> tuple:
                 seen_jobs[jid] = True
                 continue
 
+            if 0 < yearly_usd(job.get("salary")) < CONFIG["min_salary"]:
+                stats["low_salary"] += 1
+                seen_jobs[jid] = True
+                continue
+
+            home = UTC_OFFSETS.get(CONFIG["country"])
+            if CONFIG["near_hours"] and home is not None and far_hours(utc_offsets(job), home):
+                stats["far_hours"] += 1
+                seen_jobs[jid] = True
+                continue
+
             if job.get("relocation"):
                 job = {**job, "eligibility": "relocation"}
             else:
@@ -986,6 +1011,9 @@ def select_jobs(raw_jobs: list, seen_jobs: dict) -> tuple:
                 job = {**job, "eligibility": status, "us_company": us_company}
 
             score, skills = calculate_fit_score(job)
+            job["warnings"] = warnings(job)
+            if job["warnings"]:
+                score = max(0, score - 20)
             if score < MIN_FIT_SCORE:
                 stats["low_score"] += 1
                 seen_jobs[jid] = True
